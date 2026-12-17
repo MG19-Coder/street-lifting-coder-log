@@ -490,7 +490,7 @@ document.addEventListener('click',event => {
       screen.querySelector('[data-action="add-set"]').focus()
       break
     case 'remove-saved-set':
-      if (forceRecord && confirm('Remover esta série do treino?')) {
+      if (forceRecord) {
         const index = Number(key)
         void update(draft => {
           const entry = draft.records.find(item => item.id===forceRecord.id)
