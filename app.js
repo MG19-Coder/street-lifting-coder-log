@@ -137,7 +137,9 @@ function training() {
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
       ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
       <div id="reference"></div>
-      ${forceRecord ? `<p class="muted">${forceRecord.sets.length} série(s) salva(s) neste exercício</p>` : ''}
+      ${forceRecord ? `<section class="panel"><h2>Séries salvas</h2>${forceRecord.sets.map((set,index) =>
+        `<div class="split"><span>Série ${index+1} · ${esc(setText(set))}${set.effort==null?'':` · ${esc(set.scale)} ${fmt(set.effort)}`}</span>
+        ${action('remove-saved-set','Remover',String(index))}</div>`).join('')}</section>` : ''}
       <div id="sets">${(editing?.sets ?? [lastSet ?? {}]).map(setRow).join('')}</div>
       ${editing ? action('add-set','Adicionar série') : ''}`
   } else if (activity==='apnea') {
@@ -486,6 +488,27 @@ document.addEventListener('click',event => {
       button.closest('.set').remove()
       numberSets()
       screen.querySelector('[data-action="add-set"]').focus()
+      break
+    case 'remove-saved-set':
+      if (forceRecord && confirm('Remover esta série do treino?')) {
+        const index = Number(key)
+        void update(draft => {
+          const entry = draft.records.find(item => item.id===forceRecord.id)
+          if (!entry || !Number.isInteger(index) || index<0 || index>=entry.sets.length) {
+            throw new Error('Não foi possível localizar esta série.')
+          }
+          entry.sets.splice(index,1)
+          if (!entry.sets.length) draft.records = draft.records.filter(item => item.id!==entry.id)
+        },'Série removida.','Registro',() => {
+          if (forceRecord.sets.length<=1) {
+            forceRecord = null
+            lastSet = null
+          } else {
+            forceRecord = {...forceRecord,sets:forceRecord.sets.filter((_,position)=>position!==index)}
+            lastSet = forceRecord.sets.at(-1)
+          }
+        })
+      }
       break
     case 'add-exercise':
       screen.querySelector('#routine-exercises').insertAdjacentHTML('beforeend',exerciseField(state.exercises.filter(item => item.active)))
