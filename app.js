@@ -1,4 +1,5 @@
-import { load, save } from './database.js'
+import { read, save } from './database.js'
+import { connect, disconnect, equal, syncNow } from './sync.js'
 import { types, apnea, styles, groups, initial, staticApnea, metrics, sorted, volume, points, valid } from './model.js'
 
 const screen = document.querySelector('#screen')
@@ -41,9 +42,15 @@ let activity = 'force'
 let editing = null
 let routine = ''
 let lastExercise = ''
+let forceGroup = ''
+let forceRecord = null
+let lastSet = null
+const forceGroups = ['Push', 'Pull', 'Legs', 'Core']
 let filter = ''
 let metric = 'apnea:dry'
 let busy = false
+let syncConfig, syncTimer
+let syncMessage = ''
 
 function say(message) {
   clearTimeout(timer)
@@ -110,16 +117,29 @@ function available() {
     item.active && (!selected || selected.exercises.includes(item.id)))
 }
 
+function forcePicker() {
+  const options = available().filter(item => item.group === forceGroup)
+  return title(forceGroup ? forceGroups[groups.indexOf(forceGroup)] : 'Treino de força') +
+    select('routine','Organização',[['','Treino livre'],...state.routines.map(item => [item.id,item.name])],routine) +
+    `<div class="grid">${groups.map((group,index) => `<button class="tile" data-action="force-group" data-key="${group}" aria-pressed="${group===forceGroup}">
+      <strong>${forceGroups[index]}</strong><small>${group}</small></button>`).join('')}</div>` +
+    (forceGroup ? `<h2>Exercícios</h2><div class="grid">${options.map(item =>
+      `<button class="tile" data-action="force-exercise" data-key="${esc(item.id)}"><strong>${esc(item.name)}</strong></button>`
+    ).join('') || '<p class="muted">Nenhum exercício ativo nesta categoria.</p>'}</div>` : '') +
+    '<button data-view="Fichas">Fichas de treino</button>'
+}
+
 function training() {
   let fields
   if (activity==='force') {
     const exercises = available()
-    fields = `${editing ? '' : select('routine','Organização',[['','Treino livre'],...state.routines.map(item => [item.id,item.name])],routine)}
-      ${select('category','Modalidade',pairs(styles),editing?.category)}
-      <div id="exercise-picker">${exerciseField(exercises,editing?.exercise ??
-        (exercises.some(item => item.id===lastExercise) ? lastExercise : routine ? exercises[0]?.id : ''))}</div>
-      <div id="reference"></div><div id="sets">${(editing?.sets ?? [{}]).map(setRow).join('')}</div>
-      ${action('add-set','Adicionar série')}`
+    fields = `${editing ? '' : action('back-force','Trocar exercício')}
+      ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
+      ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
+      <div id="reference"></div>
+      ${forceRecord ? `<p class="muted">${forceRecord.sets.length} série(s) salva(s) neste exercício</p>` : ''}
+      <div id="sets">${(editing?.sets ?? [lastSet ?? {}]).map(setRow).join('')}</div>
+      ${editing ? action('add-set','Adicionar série') : ''}`
   } else if (activity==='apnea') {
     fields = select('category','Modalidade e ambiente',Object.entries(apnea),editing?.category) +
       `<div id="apnea-fields">${apneaFields(editing?.category ?? 'dry',editing)}</div>`
@@ -129,19 +149,21 @@ function training() {
     fields = field('distance',activity==='run'?'Distância (km)':'Distância (m)',editing?.distance,positive) +
       durationFields(editing?.seconds)+effortField('effort','RPE (opcional)',editing?.effort)
   }
-  return title(editing?'Editar registro':types[activity],'Registro de treino') +
+  return title(editing?'Editar registro':activity==='force'?exerciseName(lastExercise):types[activity],'Registro de treino') +
     (activity==='apnea'?apneaCards():'') +
     `<form id="training" class="panel">${fields}
     <details ${editing?'open':''}><summary>Data e observações</summary>
-    ${field('date','Data e horário',local(editing?.date ?? Date.now()),'required','datetime-local')}
-    <label>Observações (opcional)<textarea name="notes" rows="2">${esc(editing?.notes)}</textarea></label></details>
-    <div class="actions">${saveButton('Salvar registro')}</div></form>
+    ${field('date','Data e horário',local(editing?.date ?? forceRecord?.date ?? Date.now()),'required','datetime-local')}
+    <label>Observações (opcional)<textarea name="notes" rows="2">${esc(editing?.notes ?? forceRecord?.notes)}</textarea></label></details>
+    <div class="actions">${saveButton(activity==='force' && !editing ? 'Salvar série' : 'Salvar registro')}
+    ${forceRecord ? action('back-force','Concluir exercício') : ''}</div></form>
     ${activity==='force'?'<button data-view="Fichas">Fichas de treino</button>':''}`
 }
 
 function reference() {
   const key = screen.querySelector('[name="exercise"]').value
-  const records = sorted(state.records.filter(item => item.type==='force' && item.exercise===key && item.id!==editing?.id))
+  const records = sorted(state.records.filter(item => item.type==='force' && item.exercise===key &&
+    item.id!==editing?.id && item.id!==forceRecord?.id))
   const best = records.flatMap(item => item.sets).reduce((best,set) =>
     !best || set.load>best.load || set.load===best.load && set.reps>best.reps ? set : best,null)
   screen.querySelector('#reference').innerHTML = records.length ? `<div class="grid">
@@ -200,6 +222,7 @@ function forceStats() {
 }
 
 function evolution() {
+  if (!metricInfo(metric)) metric = 'apnea:dry'
   const [,label,unit] = metricInfo(metric)
   const entries = points(state,metric)
   const [type,exercise] = metric.split(':')
@@ -262,7 +285,16 @@ function exerciseForm(item) {
 }
 
 function dataView() {
-  return title('Gerenciar dados')+`<section class="panel"><h2>Backup e restauração</h2>
+  return title('Gerenciar dados')+`<section class="panel"><h2>Sincronização entre aparelhos</h2>
+    <p class="muted" id="sync-status" role="status">${esc(syncStatus())}</p>
+    ${syncConfig?.token ? `<div class="actions">${action('sync-now','Sincronizar agora')}
+      ${action('disconnect-sync','Desconectar aparelho')}</div>` : `<form id="sync-login">
+      <p>Configure um token refinado do GitHub em cada aparelho. Escolha somente o repositório privado
+      <strong>street-lifting-coder-log-sync</strong> e permita <strong>Contents: Read and write</strong>.</p>
+      <p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Criar token no GitHub</a></p>
+      ${field('token','Token do GitHub','','required autocomplete="off" spellcheck="false"','password')}
+      ${saveButton('Ativar neste aparelho')}</form>`}</section>
+    <section class="panel"><h2>Backup e restauração</h2>
     <p class="muted">Os registros ficam neste navegador. Exporte um backup para levar os dados a outro dispositivo.</p>
     <div class="actions">${action('export','Exportar backup')}${action('import','Restaurar backup')}</div>
     <input type="file" accept=".json,application/json" hidden id="backup-file"></section>
@@ -271,20 +303,85 @@ function dataView() {
     `<details><summary>${esc(item.name)}${item.active?'':' (desativado)'}</summary>${exerciseForm(item)}</details>`).join('')}</section>`
 }
 
+function syncStatus() {
+  if (syncMessage) return syncMessage
+  if (!syncConfig?.token) return 'Sincronização desativada neste aparelho.'
+  if (!navigator.onLine) return 'Sem internet. Os dados continuam salvos neste aparelho.'
+  return syncConfig.syncedAt ? `Última sincronização: ${dateFmt.format(new Date(syncConfig.syncedAt))}.` :
+    'Aguardando a primeira sincronização.'
+}
+
+function updateSyncStatus() {
+  const label = screen.querySelector('#sync-status')
+  if (label) label.textContent = syncStatus()
+}
+
+async function refreshSync() {
+  if (busy) {
+    scheduleSync()
+    return
+  }
+  if (!syncConfig?.token || !navigator.onLine) {
+    updateSyncStatus()
+    return
+  }
+  try {
+    const result = await syncNow()
+    if (!result || !syncConfig?.token || result.sync.revision !== syncConfig.revision) return
+    syncConfig = result.sync
+    syncMessage = ''
+    if (!busy && !equal(state, result.state)) {
+      state = result.state
+      if (['Início','Histórico','Evolução','Força'].includes(view) &&
+          !(screen.contains(document.activeElement) &&
+            document.activeElement.matches('select, input, textarea, button'))) render()
+    }
+  } catch (error) {
+    syncMessage = error instanceof TypeError ? 'GitHub indisponível. Uma nova tentativa será feita automaticamente.' : error.message
+  }
+  updateSyncStatus()
+}
+
+function scheduleSync() {
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(refreshSync, 2500)
+}
+
+async function configureSync(token) {
+  if (busy) return
+  busy = true
+  try {
+    if (token) {
+      await connect(token)
+    } else {
+      await disconnect()
+    }
+    syncConfig = (await read()).sync
+    syncMessage = ''
+    if (view==='Dados') render()
+    if (token) scheduleSync()
+  } catch (error) {
+    syncMessage = error instanceof TypeError ? 'Não foi possível conectar ao GitHub. Verifique sua internet.' : error.message
+    updateSyncStatus()
+  } finally {
+    busy = false
+  }
+}
+
 function numberSets() {
   const sets = [...screen.querySelectorAll('.set')]
   sets.forEach((row,index) => {
-    row.querySelector('legend').textContent = `Série ${index+1}`
+    row.querySelector('legend').textContent = `Série ${(forceRecord?.sets.length ?? 0)+index+1}`
     row.querySelector('button').disabled = sets.length===1
   })
 }
 
 function render(focus=false) {
-  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles, 'Registro':training,
+  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles, 'Força':forcePicker,'Registro':training,
     'Histórico':history,'Evolução':evolution,'Metas':goals,'Fichas':routines,'Dados':dataView }
   screen.innerHTML = pages[view]()
   document.querySelectorAll('nav button').forEach(button => {
-    if (button.dataset.view=== (['Registro','Fichas'].includes(view)?'Treino':view)) button.setAttribute('aria-current','page')
+    if (button.dataset.view=== (['Registro','Fichas','Força'].includes(view)?'Treino':view)) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   })
   if (view==='Registro' && activity==='force') {
@@ -302,7 +399,7 @@ function go(next) {
   render(true)
 }
 
-async function update(fn,message,next=view) {
+async function update(fn,message,next=view,afterSave) {
   if (busy) return
   busy = true
   try {
@@ -312,8 +409,10 @@ async function update(fn,message,next=view) {
       if (!valid(draft)) throw new Error('Confira os campos e tente novamente.')
       return draft
     })
+    afterSave?.()
     go(next)
     say(message)
+    if (syncConfig?.token) scheduleSync()
   } catch (error) {
     say(error.message || 'Não foi possível salvar os dados.')
   } finally {
@@ -347,12 +446,32 @@ document.addEventListener('click',event => {
       activity = kind==='routine'?'force':key
       routine = kind==='routine'?key:''
       editing = null
+      forceRecord = null
+      lastSet = null
+      forceGroup = ''
+      go(activity==='force'?'Força':'Registro')
+      break
+    case 'force-group':
+      forceGroup = key
+      go('Força')
+      break
+    case 'force-exercise':
+      lastExercise = key
+      forceRecord = null
+      lastSet = null
       go('Registro')
+      break
+    case 'back-force':
+      forceRecord = null
+      lastSet = null
+      go('Força')
       break
     case 'edit':
       editing = state.records.find(item => item.id===key)
       activity = editing.type
       routine = ''
+      forceRecord = null
+      lastSet = null
       go('Registro')
       break
     case 'delete-record': remove('records',key,'este registro'); break
@@ -374,6 +493,8 @@ document.addEventListener('click',event => {
       break
     case 'export': exportBackup(); break
     case 'import': screen.querySelector('#backup-file').click(); break
+    case 'sync-now': void refreshSync(); break
+    case 'disconnect-sync': void configureSync(); break
   }
 })
 
@@ -389,11 +510,8 @@ document.addEventListener('change',async event => {
       break
     case 'routine': {
       routine = control.value
-      const entries = available()
-      const previous = screen.querySelector('[name="exercise"]').value
-      const chosen = entries.some(item => item.id===previous) ? previous : routine ? entries[0]?.id : ''
-      screen.querySelector('#exercise-picker').innerHTML = exerciseField(entries,chosen)
-      reference()
+      render()
+      screen.querySelector('[name="routine"]').focus()
       break
     }
     case 'metric':
@@ -414,7 +532,9 @@ document.addEventListener('change',async event => {
     try {
       const backup = JSON.parse(await control.files[0].text())
       if (!valid(backup)) throw new Error('O arquivo não é um backup válido do Coder Log.')
-      if (!confirm('Restaurar o backup e substituir todos os dados locais?')) return
+      if (!confirm(syncConfig?.token ?
+        'Restaurar o backup e sincronizar a substituição dos dados com os outros aparelhos?' :
+        'Restaurar o backup e substituir todos os dados locais?')) return
       metric = 'apnea:dry'
       await update(draft => {
         for (const key of ['records','goals','routines','exercises']) draft[key] = backup[key]
@@ -434,17 +554,31 @@ const id = () => crypto.randomUUID()
 function submitTraining(data) {
   const date = data.get('date')
   const dateControl = screen.querySelector('[name="date"]')
-  const timestamp = date===dateControl.defaultValue ? editing?.date ?? new Date().toISOString() : new Date(date).toISOString()
-  const record = { id:editing?.id ?? id(), type:activity, date:timestamp, notes:data.get('notes').trim() }
+  const timestamp = date===dateControl.defaultValue ? editing?.date ?? forceRecord?.date ?? new Date().toISOString() : new Date(date).toISOString()
+  const record = { id:editing?.id ?? forceRecord?.id ?? id(), type:activity, date:timestamp, notes:data.get('notes').trim() }
   if (activity==='force') {
     const reps = data.getAll('reps')
     const efforts = data.getAll('effort')
     const scales = data.getAll('scale')
-    record.category = data.get('category')
+    record.category = data.get('category') ?? forceRecord?.category
     record.exercise = data.get('exercise')
     lastExercise = record.exercise
     record.sets = data.getAll('load').map((load,index) =>
       ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index]}))
+    if (!editing) {
+      const [nextSet] = record.sets
+      void update(draft => {
+        const previous = draft.records.find(item => item.id===record.id)
+        if (forceRecord && !previous) throw new Error('Este exercício foi removido. Conclua e abra um novo registro.')
+        record.sets = [...(previous?.sets ?? []), nextSet]
+        draft.records = draft.records.filter(item => item.id!==record.id)
+        draft.records.push(record)
+      },'Série salva. Confira os valores da próxima série.','Registro',() => {
+        forceRecord = record
+        lastSet = nextSet
+      })
+      return
+    }
   } else if (activity==='weight') {
     record.weight = Number(data.get('weight'))
   } else {
@@ -468,6 +602,15 @@ document.addEventListener('submit',event => {
   if (busy) return
   const form = event.target
   const data = new FormData(form)
+  if (form.id==='sync-login') {
+    const token = data.get('token').trim()
+    if (token.startsWith('github_pat_')) void configureSync(token)
+    else {
+      syncMessage = 'Use um token refinado do GitHub (github_pat_…).'
+      updateSyncStatus()
+    }
+    return
+  }
   if (form.id==='training') {
     try { submitTraining(data) } catch { say('Confira a data e os valores informados.') }
     return
@@ -495,8 +638,15 @@ document.addEventListener('submit',event => {
 })
 
 try {
-  state = await load() ?? initial()
+  const current = await read()
+  state = current.state ?? initial()
+  syncConfig = current.sync
   render()
+  window.addEventListener('online', refreshSync)
+  window.addEventListener('offline', updateSyncStatus)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshSync() })
+  setInterval(() => { if (!document.hidden) void refreshSync() }, 60000)
+  void refreshSync()
   navigator.serviceWorker?.register('./sw.js').catch(() => say('Modo offline indisponível neste navegador.'))
 } catch {
   screen.innerHTML = title('Armazenamento indisponível')+

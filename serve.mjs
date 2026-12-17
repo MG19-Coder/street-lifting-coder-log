@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 
-const files = new Set(['index.html', 'app.js', 'database.js', 'model.js', 'style.css',
+const files = new Set(['index.html', 'app.js', 'database.js', 'model.js', 'sync.js', 'style.css',
   'manifest.webmanifest', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png'])
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',

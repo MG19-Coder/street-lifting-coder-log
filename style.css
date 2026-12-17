@@ -43,3 +43,5 @@ progress{width:100%;accent-color:var(--green)}
 #notice:not(:empty){position:fixed;z-index:3;bottom:calc(4.5rem + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:.65rem 1rem;border:1px solid var(--green);border-radius:.7rem;background:#172921;color:var(--ink);box-shadow:0 6px 24px #0008}
 .chart{width:100%;height:auto;display:block;color:var(--green);background:#101820;border-radius:.6rem;margin:.65rem 0}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
+a{color:var(--green)}
+.tile[aria-pressed=true]{border-color:var(--green);background:#203429}

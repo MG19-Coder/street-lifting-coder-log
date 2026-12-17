@@ -1,7 +1,7 @@
 const prefix = 'coder-log-'
-const cacheName = prefix + 'v1'
+const cacheName = prefix + 'v2'
 const assets = ['./','./index.html','./style.css','./app.js','./model.js','./database.js',
-  './manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png']
+  './sync.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png']
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)))

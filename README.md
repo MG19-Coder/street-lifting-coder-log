@@ -28,3 +28,19 @@ O aplicativo usa HTML, CSS, JavaScript e IndexedDB. O service worker prepara o u
 
 A base pertence ao navegador e ao endereço em que o aplicativo foi aberto. Exporte um backup antes de limpar os dados do navegador ou migrar de endereço, navegador ou aparelho.
 
+
+## Treino de força
+
+Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no exercício. Cada toque em **Salvar série** registra uma série no histórico e preenche a próxima com a última carga, repetições e RPE ou RIR. Ajuste os valores antes de salvar outra série. Use **Concluir exercício** para voltar aos exercícios da categoria. As fichas filtram os exercícios disponíveis nesses grupos.
+
+## Sincronização privada
+
+1. No GitHub, em **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, crie um token para a conta **MG19-Coder**.
+2. Em **Repository access**, selecione apenas **street-lifting-coder-log-sync**. Em **Repository permissions**, conceda **Contents: Read and write**.
+3. Em **Gerenciar dados → Sincronização entre aparelhos**, cole um token refinado em cada aparelho. Você pode criar um token separado para cada um, o que permite revogar um aparelho individualmente.
+
+A sincronização acontece quando o app está aberto e online, após salvar, quando a conexão volta e a cada minuto com a tela ativa. Os dados de aparelhos com históricos diferentes são combinados por identificador. Se o mesmo registro for editado nos dois aparelhos antes de sincronizar, a edição do aparelho que sincroniza por último prevalece. Quando uma edição concorre com uma exclusão, a exclusão prevalece.
+
+O token fica no armazenamento local do navegador e é enviado ao GitHub pela API HTTPS. Ele não faz parte dos arquivos públicos ou dos backups. O repositório privado guarda versões anteriores do arquivo de sincronização no histórico de commits. Desconectar o aparelho remove o token desse navegador. Revogue um token no GitHub se precisar invalidá-lo.
+
+Se uma versão anterior do app ainda estiver aberta depois da publicação, feche as abas e a PWA e abra o endereço novamente para carregar a atualização.
