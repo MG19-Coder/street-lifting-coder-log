@@ -51,6 +51,7 @@ let metric = 'apnea:dry'
 let busy = false
 let syncConfig, syncTimer
 let syncMessage = ''
+let planTarget = null
 
 function say(message) {
   clearTimeout(timer)
@@ -73,6 +74,64 @@ function durationFields(seconds) {
   return `<div class="fields">
     ${field('minutes','Minutos',seconds==null?'':Math.floor(seconds/60),'min="0" step="1" required')}
     ${field('seconds','Segundos',seconds==null?0:seconds%60,'min="0" max="59" step="1" required')}</div>`
+}
+
+const planDays=[
+  ['Empurrada principal · puxada secundária',[['Paralelas com peso','Principal'],['Barra fixa com peso','Secundário'],['Supino reto','Terciário']]],
+  ['Puxada principal · empurrada secundária',[['Barra fixa com peso','Principal'],['Paralelas com peso','Secundário'],['Rosca direta','Terciário']]],
+  ['Pernas e core principal',[['Agachamento livre','Principal'],['Ab wheel','Secundário'],['Levantamento terra','Terciário']]],
+  ['Empurrada e puxada · volume',[['Paralelas com peso','Terciário'],['Barra fixa com peso','Terciário'],['Elevação lateral','Terciário']]],
+  ['Puxada de suporte · empurrada secundária',[['Barra fixa com peso','Secundário'],['Paralelas com peso','Secundário'],['Remada curvada','Terciário']]],
+  ['Pernas e core secundário',[['Agachamento livre','Secundário'],['Elevação de pernas','Secundário'],['Panturrilha','Terciário']]]
+]
+const planPhases=[
+  ['Hipertrofia','2 × 7–8 · RPE 10','Construção de volume'],
+  ['Condicionamento','4 × 4–5 · RPE 8','Trabalho submáximo'],
+  ['Força máxima específica','4–5 singles · RPE 9','Back-off: 1–2 × 5 · RPE 9'],
+  ['Força submáxima pesada','3 × 3 · RPE 9–10','Back-off: 1–2 × 8'],
+  ['Deload','3 × 3 · RPE 7–8','Carga e volume reduzidos']
+]
+function activePlanWeek(plan){
+  const start=Date.parse(plan.startDate+'T00:00:00Z')
+  return Math.max(1,Math.min(5,Math.floor((Date.now()-start)/604800000)+1))
+}
+function planView(){
+  if(!state.plan)return title('Planejar ciclo','6 dias · 5 semanas')+
+    '<p class="muted">Ative a estrutura de seis sessões. Cada exercício poderá ser registrado no histórico, associado à semana e ao dia do ciclo.</p>'+
+    '<form id="plan-setup" class="panel">'+nameField('Nome do ciclo','Street lifting · 6 dias')+
+    '<div class="fields">'+field('planStart','Início da semana 1',new Date().toISOString().slice(0,10),'required','date')+
+    field('planBodyWeight','Peso corporal (kg)',state.records.find(item=>item.type==="weight")?.weight??70,'min="1" step="0.1" required')+'</div>'+
+    '<h2>Divisão semanal sugerida</h2>'+planDays.map((session,index)=>'<p class="plan-row"><strong>Dia '+(index+1)+'</strong> · '+esc(session[0])+'</p>').join('')+
+    '<p class="muted">Esta divisão é um ponto de partida. Registre também acessórios pela opção Treino. Para exercícios com peso corporal, registre no campo de carga somente o peso adicional; o peso corporal de referência fica guardado no ciclo.</p>'+
+    '<div class="actions">'+saveButton('Ativar ciclo')+'</div></form>'
+  const plan=state.plan,week=activePlanWeek(plan),phase=planPhases[week-1]
+  const monday=Date.parse(plan.startDate+'T00:00:00Z')+(week-1)*604800000
+  const historyByCycle=new Map()
+  state.records.filter(item=>item.type==='force'&&item.planWeek===week&&item.planCycle).forEach(item=>{
+    const group=historyByCycle.get(item.planCycle)??{date:item.date,sets:0,entries:0}
+    group.date=item.date>group.date?item.date:group.date
+    group.sets+=item.sets.length;group.entries++
+    historyByCycle.set(item.planCycle,group)
+  })
+  const cycleHistory=[...historyByCycle.entries()].sort((a,b)=>b[1].date.localeCompare(a[1].date))
+  const comparison=cycleHistory.length>1?'<section class="panel"><h2>Comparação da semana '+week+'</h2>'+
+    cycleHistory.slice(0,4).map(([cycle,summary],index)=>'<p>'+(cycle===plan.cycleId?'Ciclo atual':'Ciclo anterior')+
+      ' · '+new Date(summary.date).toLocaleDateString('pt-BR')+' · '+summary.sets+' séries registradas</p>').join('')+'</section>':''
+  return title(plan.name,'Ciclo de 5 semanas')+'<div class="grid">'+card('Semana',week+' de 5')+
+    card('Fase',phase[0])+card('Peso corporal de referência',fmt(plan.bodyWeight)+' kg')+'</div>'+
+    '<section class="panel"><h2>Alvo do movimento principal</h2><p>'+esc(phase[1])+'</p><p class="muted">'+esc(phase[2])+
+    '</p><p class="muted">Compare a semana equivalente entre ciclos. A carga registrada para a barra, paralelas ou agachamento é o peso adicional; o peso corporal de referência é exibido separadamente.</p></section>'+comparison+
+    '<div class="actions">'+action('restart-plan','Iniciar novo ciclo')+action('remove-plan','Desativar ciclo')+'</div>'+
+    planDays.map((session,day)=>'<section class="panel plan-day"><h2>Dia '+(day+1)+' · '+esc(session[0])+'</h2>'+
+    '<p class="muted">Semana '+week+' · '+new Date(monday+day*86400000).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+'</p>'+
+    session[1].map((slot,index)=>{
+      const exercise=state.exercises.find(item=>item.name===slot[0]&&item.active)
+      const record=state.records.find(item=>item.type==='force'&&item.planCycle===plan.cycleId&&item.planWeek===week&&item.planDay===day&&item.planSlot===index)
+      const text=slot[1]==='Principal'?phase[1]:slot[1]==='Secundário'?'3 × 5 · RPE 8 (sugestão editável)':'2 × 10 · RPE 8 (sugestão editável)'
+      return '<div class="split plan-row"><span><strong>'+esc(slot[0])+'</strong><small> · '+esc(slot[1])+' · '+esc(text)+'</small></span>'+
+        (record?'<span class="plan-status">Registrado · '+record.sets.length+' séries</span>':
+        exercise?action('plan-log','Registrar',day+':'+index):'<small>Adicione este exercício à biblioteca para registrar.</small>')+'</div>'
+    }).join('')+'</section>').join('')
 }
 
 function home() {
@@ -135,6 +194,10 @@ function forcePicker() {
 
 function training() {
   let fields
+  const plannedTarget=planTarget ? (planTarget.role==='Principal' ? [
+    {sets:2,reps:8,effort:10},{sets:4,reps:5,effort:8},{sets:5,reps:1,effort:9},{sets:3,reps:3,effort:9.5},{sets:3,reps:3,effort:7.5}
+  ][planTarget.week-1] : planTarget.role==='Secundário' ? {sets:3,reps:5,effort:8} : {sets:2,reps:10,effort:8}) : null
+  const initialSets=planTarget ? (planTarget.role==='Principal' && planTarget.week===3 ? [...Array.from({length:5},()=>({load:0,reps:1,effort:9,scale:'RPE'})),{load:0,reps:5,effort:9,scale:'RPE'}] : planTarget.role==='Principal' && planTarget.week===4 ? [...Array.from({length:3},()=>({load:0,reps:3,effort:9.5,scale:'RPE'})),{load:0,reps:8,effort:null,scale:'RPE'}] : Array.from({length:plannedTarget.sets},()=>({load:0,reps:plannedTarget.reps,effort:plannedTarget.effort,scale:'RPE'}))) : [lastSet ?? {}]
   if (activity==='force') {
     const exercises = available()
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
@@ -144,8 +207,8 @@ function training() {
       ${forceRecord ? `<section class="panel"><h2>Séries salvas</h2>${forceRecord.sets.map((set,index) =>
         `<div class="split"><span>Série ${index+1} · ${esc(setText(set))}${set.effort==null?'':` · ${esc(set.scale)} ${fmt(set.effort)}`}</span>
         ${action('remove-saved-set','Remover',String(index))}</div>`).join('')}</section>` : ''}
-      <div id="sets">${(editing?.sets ?? [lastSet ?? {}]).map(setRow).join('')}</div>
-      ${editing ? action('add-set','Adicionar série') : ''}`
+      <div id="sets">${(editing?.sets ?? initialSets).map(setRow).join('')}</div>
+      ${editing || planTarget ? action('add-set','Adicionar série') : ''}`
   } else if (activity==='apnea') {
     fields = select('category','Modalidade e ambiente',Object.entries(apnea),editing?.category) +
       `<div id="apnea-fields">${apneaFields(editing?.category ?? 'dry',editing)}</div>`
@@ -155,13 +218,13 @@ function training() {
     fields = field('distance',activity==='run'?'Distância (km)':'Distância (m)',editing?.distance,positive) +
       durationFields(editing?.seconds)+effortField('effort','RPE (opcional)',editing?.effort)
   }
-  return title(editing?'Editar registro':activity==='force'?exerciseName(lastExercise):types[activity],'Registro de treino') +
+  return title(editing?'Editar registro':activity==='force'?exerciseName(lastExercise):types[activity],planTarget ? 'Semana '+planTarget.week+' · '+planTarget.phase[0] : 'Registro de treino') +
     (activity==='apnea'?apneaCards():'') +
     `<form id="training" class="panel">${fields}
     <details ${editing?'open':''}><summary>Data e observações</summary>
     ${field('date','Data e horário',local(editing?.date ?? forceRecord?.date ?? Date.now()),'required','datetime-local')}
     <label>Observações (opcional)<textarea name="notes" rows="2">${esc(editing?.notes ?? forceRecord?.notes)}</textarea></label></details>
-    <div class="actions">${saveButton(activity==='force' && !editing ? 'Salvar série' : 'Salvar registro')}
+    <div class="actions">${saveButton(planTarget ? 'Salvar treino' : activity==='force' && !editing ? 'Salvar série' : 'Salvar registro')}
     ${forceRecord ? action('back-force','Concluir exercício') : ''}</div></form>
     ${activity==='force'?'<button data-view="Fichas">Fichas de treino</button>':''}`
 }
@@ -458,7 +521,7 @@ function numberSets() {
 }
 
 function render(focus=false) {
-  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles, 'Força':forcePicker,'Registro':training,
+  const pages = { 'Início':home,'Plano':planView,'Treino':() => title('Escolher modalidade')+tiles, 'Força':forcePicker,'Registro':training,
     'Histórico':history,'Evolução':evolution,'Metas':goals,'Fichas':routines,'Dados':dataView }
   screen.innerHTML = pages[view]()
   document.querySelectorAll('nav button').forEach(button => {
@@ -522,6 +585,21 @@ document.addEventListener('click',event => {
   const {view:next,action:kind,key} = button.dataset
   if (next) go(next)
   switch (kind) {
+    case 'plan-log': {
+      const [day,slot]=key.split(':').map(Number)
+      const plan=state.plan,week=activePlanWeek(plan),definition=planDays[day]?.[1][slot]
+      const exercise=state.exercises.find(item=>item.name===definition?.[0]&&item.active)
+      if(!exercise){say('Exercício não encontrado na biblioteca.');break}
+      planTarget={cycle:plan.cycleId,week,day,slot,role:definition[1],phase:planPhases[week-1]}
+      activity='force';lastExercise=exercise.id;forceRecord=null;lastSet=null;editing=null;go('Registro')
+      break
+    }
+    case 'restart-plan':
+      void update(draft=>{draft.plan.cycleId=id();draft.plan.startDate=new Date().toISOString().slice(0,10)},'Novo ciclo iniciado.','Plano')
+      break
+    case 'remove-plan':
+      void update(draft=>{draft.plan=null},'Planejamento desativado.','Plano')
+      break
     case 'activity':
     case 'routine':
       activity = kind==='routine'?'force':key
@@ -545,6 +623,7 @@ document.addEventListener('click',event => {
     case 'back-force':
       forceRecord = null
       lastSet = null
+      planTarget = null
       go('Força')
       break
     case 'edit':
@@ -640,6 +719,7 @@ document.addEventListener('change',async event => {
       metric = 'apnea:dry'
       await update(draft => {
         for (const key of ['records','goals','routines','exercises']) draft[key] = backup[key]
+        draft.plan=backup.plan ?? null
       },'Backup restaurado.')
     } catch {
       say('Não foi possível ler um backup válido.')
@@ -668,10 +748,11 @@ function submitTraining(data) {
     record.movement = editing?.movement ?? forceRecord?.movement ?? exercise?.group
     record.muscles = [...(editing?.muscles ?? forceRecord?.muscles ??
       exercise?.muscles ?? defaultMuscles(exercise?.name,exercise?.group))]
+    if(planTarget) Object.assign(record,{planCycle:planTarget.cycle,planWeek:planTarget.week,planDay:planTarget.day,planSlot:planTarget.slot,planRole:planTarget.role})
     lastExercise = record.exercise
     record.sets = data.getAll('load').map((load,index) =>
       ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index]}))
-    if (!editing) {
+    if (!editing && !planTarget) {
       const [nextSet] = record.sets
       void update(draft => {
         const previous = draft.records.find(item => item.id===record.id)
@@ -700,7 +781,7 @@ function submitTraining(data) {
   void update(draft => {
     draft.records = draft.records.filter(item => item.id!==record.id)
     draft.records.push(record)
-  },'Registro salvo.',editing?'Histórico':'Registro')
+  },'Registro salvo.',planTarget?'Plano':editing?'Histórico':'Registro',()=>{planTarget=null})
 }
 
 document.addEventListener('submit',event => {
@@ -715,6 +796,10 @@ document.addEventListener('submit',event => {
       syncMessage = 'Use um token refinado do GitHub (github_pat_…).'
       updateSyncStatus()
     }
+    return
+  }
+  if (form.id==='plan-setup') {
+    void update(draft=>{draft.plan={id:id(),cycleId:id(),name:data.get('name').trim(),startDate:data.get('planStart'),bodyWeight:Number(data.get('planBodyWeight'))}},'Ciclo ativado.','Plano')
     return
   }
   if (form.id==='training') {
