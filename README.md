@@ -35,6 +35,11 @@ Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no
 
 No **Histórico**, as séries de força são agrupadas em semanas de segunda a domingo, numeradas desde a primeira semana registrada. Cada resumo mostra o total de séries, a divisão por movimento (Empurrada, Puxada, Pernas e Core), a divisão por musculatura e o detalhe por exercício. Em **Gerenciar dados**, configure uma ou mais musculaturas para cada exercício. Uma série entra no total de cada músculo selecionado, então os subtotais musculares se sobrepõem. As novas séries salvam uma cópia do grupo de movimento e das musculaturas; registros antigos usam a classificação atual do exercício.
 
+
+## Planejamento de ciclo
+
+Em **Plano**, ative um ciclo de cinco semanas com seis sessões sugeridas. A tela mostra a fase atual, os alvos do movimento principal, a divisão de cada dia e quantas séries do plano já foram registradas. Os registros iniciados pelo plano ficam vinculados ao ciclo, à semana e à sessão; o Histórico e os totais semanais continuam usando os dados reais executados. A semana 3 inclui singles e uma série back-off; a semana 4 inclui triplas e back-off. As sugestões para sessões secundárias e de volume podem ser ajustadas no registro. O peso corporal informado fica como referência do ciclo; no campo de carga de força, mantenha a convenção do app e informe o peso adicional.
+
 ## Sincronização privada
 
 1. No GitHub, em **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, crie um token para a conta **MG19-Coder**.
