@@ -1,6 +1,6 @@
 import { read, save } from './database.js'
 import { connect, disconnect, equal, syncNow } from './sync.js'
-import { types, apnea, styles, groups, initial, staticApnea, metrics, sorted, volume, points, valid } from './model.js'
+import { types, apnea, styles, groups, muscles, defaultMuscles, initial, staticApnea, metrics, sorted, volume, points, valid } from './model.js'
 
 const screen = document.querySelector('#screen')
 const notice = document.querySelector('#notice')
@@ -61,6 +61,10 @@ function say(message) {
 const exerciseName = key => state.exercises.find(item => item.id===key)?.name ?? 'Exercício'
 const recordName = item => item.type==='force' ? exerciseName(item.exercise) :
   item.type==='apnea' ? apnea[item.category] : types[item.type]
+const exerciseInfo = item => state.exercises.find(exercise => exercise.id===item.exercise)
+const movementFor = item => item.movement ?? exerciseInfo(item)?.group ?? '—'
+const musclesFor = item => item.muscles ?? exerciseInfo(item)?.muscles ??
+  defaultMuscles(exerciseInfo(item)?.name,movementFor(item))
 const maxPoint = entries => entries.length ? Math.max(...entries.map(point => point.value)) : null
 const metricInfo = key => metrics(state).find(([option]) => option===key)
 const setText = set => `${fmt(set.load)} kg × ${set.reps}`
@@ -184,16 +188,82 @@ function summary(item) {
     (item.effort==null?'':` · RPE ${fmt(item.effort)}`)
 }
 
+function weeklyForceHistory() {
+  const byWeek = new Map()
+  state.records.filter(item => item.type==='force').forEach(item => {
+    const date = new Date(item.date)
+    const start = new Date(date.getFullYear(),date.getMonth(),date.getDate())
+    start.setDate(start.getDate()-(start.getDay()+6)%7)
+    const key = local(start).slice(0,10)
+    if (!byWeek.has(key)) byWeek.set(key,{start,records:[]})
+    byWeek.get(key).records.push(item)
+  })
+  const weeks = [...byWeek.entries()].sort(([a],[b]) => a.localeCompare(b))
+  if (!weeks.length) return '<section class="panel"><h2>Séries semanais de força</h2>'+
+    '<p class="muted">Registre um treino de força para acompanhar suas séries por semana.</p></section>'
+
+  const dateRange = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'})
+  const summaries = weeks.map(([key,week],index) => {
+    const movementTotals = Object.fromEntries(groups.map(group => [group,0]))
+    const muscleTotals = Object.fromEntries(muscles.map(muscle => [muscle,0]))
+    const exerciseTotals = new Map()
+    let totalSets = 0
+    week.records.forEach(item => {
+      const exercise = exerciseInfo(item)
+      const count = item.sets.length
+      const movement = movementFor(item)
+      const workedMuscles = musclesFor(item)
+      totalSets += count
+      if (Object.hasOwn(movementTotals,movement)) movementTotals[movement] += count
+      workedMuscles.forEach(muscle => {
+        if (Object.hasOwn(muscleTotals,muscle)) muscleTotals[muscle] += count
+      })
+      const current = exerciseTotals.get(item.exercise) ?? {
+        name:exercise?.name ?? 'Exercício removido', movement, sets:0, muscles:new Set()
+      }
+      current.sets += count
+      workedMuscles.forEach(muscle => current.muscles.add(muscle))
+      exerciseTotals.set(item.exercise,current)
+    })
+    const end = new Date(week.start)
+    end.setDate(end.getDate()+6)
+    const range = dateRange.format(week.start)+' – '+dateRange.format(end)+' '+end.getFullYear()
+    const muscleCards = muscles.filter(muscle => muscleTotals[muscle] > 0)
+      .map(muscle => card(muscle,muscleTotals[muscle])).join('')
+    const exerciseRows = [...exerciseTotals.values()]
+      .sort((a,b) => b.sets-a.sets || a.name.localeCompare(b.name))
+      .map(item => '<div class="exercise-row"><div class="split">'+
+        '<strong>'+esc(item.name)+'</strong><strong>'+item.sets+' '+(item.sets===1?'série':'séries')+'</strong></div>'+
+        '<small>'+esc(item.movement)+' · '+esc([...item.muscles].join(', ') || 'Musculatura não definida')+'</small></div>').join('')
+    return {number:index+1,range,totalSets,movementTotals,muscleCards,exerciseRows,latest:key===weeks.at(-1)[0]}
+  }).reverse()
+
+  return '<section><h2>Séries semanais de força</h2>'+
+    '<p class="muted">Cada período vai de segunda a domingo e é numerado desde a primeira semana com registros. '+
+    'Uma série conta para cada musculatura selecionada no exercício; por isso, os subtotais musculares se sobrepõem.</p>'+
+    summaries.map(week => '<details class="panel weekly-summary" '+(week.latest?'open':'')+'>'+
+      '<summary>Semana '+week.number+' · '+esc(week.range)+'</summary>'+
+      '<div class="grid">'+card('Total de séries',week.totalSets)+'</div>'+
+      '<h3>Séries por movimento</h3><div class="grid">'+groups.map(group =>
+        card(group,week.movementTotals[group])).join('')+'</div>'+
+      '<h3>Séries por musculatura</h3>'+
+      '<div class="grid">'+(week.muscleCards || '<p class="muted">Sem musculatura classificada.</p>')+'</div>'+
+      '<details><summary>Detalhamento por exercício</summary>'+
+        '<div class="exercise-breakdown">'+week.exerciseRows+'</div>'+
+      '</details></details>').join('')+'</section>'
+}
+
 function history() {
   const records = sorted(state.records.filter(item => !filter || item.type===filter))
   return title('Histórico')+select('filter','Modalidade',[['','Todas'],...Object.entries(types)],filter)+
-    (records.map(item => `<article class="panel">
-      <div class="split"><h2>${esc(recordName(item))}</h2><small>${dateFmt.format(new Date(item.date))}</small></div>
-      <p>${esc(summary(item))}</p>
-      ${item.type==='force'?`<small>${esc(item.category)}</small>`:''}
-      ${item.notes?`<p class="muted note">${esc(item.notes)}</p>`:''}
-      <div class="actions">${action('edit','Editar',item.id)}${action('delete-record','Excluir',item.id)}</div>
-    </article>`).join('') || '<p class="muted">Nenhum registro por aqui.</p>')
+    (!filter || filter==='force'?weeklyForceHistory():'')+
+    (records.map(item => '<article class="panel">'+
+      '<div class="split"><h2>'+esc(recordName(item))+'</h2><small>'+dateFmt.format(new Date(item.date))+'</small></div>'+
+      '<p>'+esc(summary(item))+'</p>'+
+      (item.type==='force'?'<small>'+esc(item.category)+' · '+esc(movementFor(item))+' · '+esc(musclesFor(item).join(', '))+'</small>':'')+
+      (item.notes?'<p class="muted note">'+esc(item.notes)+'</p>':'')+
+      '<div class="actions">'+action('edit','Editar',item.id)+action('delete-record','Excluir',item.id)+'</div>'+
+    '</article>').join('') || '<p class="muted">Nenhum registro por aqui.</p>')
 }
 
 function chart(entries,unit) {
@@ -280,10 +350,19 @@ function routines() {
     <div class="actions">${action('add-exercise','Adicionar exercício')}${saveButton('Salvar ficha')}</div></form>`
 }
 
+function muscleField(selected=[]) {
+  return '<label>Musculaturas trabalhadas<select name="muscles" multiple required size="6">'+
+    muscles.map(muscle => '<option value="'+esc(muscle)+'"'+(selected.includes(muscle)?' selected':'')+'>'+esc(muscle)+'</option>').join('')+
+    '</select><small>Selecione uma ou mais musculaturas. Uma série será contada em cada opção.</small></label>'
+}
+
 function exerciseForm(item) {
-  return `<form data-exercise="${esc(item?.id)}">${nameField('Nome',item?.name)}${select('group','Grupo',pairs(groups),item?.group)}
-    ${item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):''}
-    ${saveButton(item?'Salvar alterações':'Cadastrar')}</form>`
+  const group = item?.group ?? groups[0]
+  const selectedMuscles = item?.muscles ?? defaultMuscles(item?.name,group)
+  return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
+    select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
+    (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
+    saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'
 }
 
 function dataView() {
@@ -585,6 +664,10 @@ function submitTraining(data) {
     const scales = data.getAll('scale')
     record.category = data.get('category') ?? forceRecord?.category
     record.exercise = data.get('exercise')
+    const exercise = state.exercises.find(item => item.id===record.exercise)
+    record.movement = editing?.movement ?? forceRecord?.movement ?? exercise?.group
+    record.muscles = [...(editing?.muscles ?? forceRecord?.muscles ??
+      exercise?.muscles ?? defaultMuscles(exercise?.name,exercise?.group))]
     lastExercise = record.exercise
     record.sets = data.getAll('load').map((load,index) =>
       ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index]}))
@@ -653,7 +736,7 @@ document.addEventListener('submit',event => {
   } else if (form.hasAttribute('data-exercise')) {
     void update(draft => {
       const existing = draft.exercises.find(item => item.id===form.dataset.exercise)
-      const fields = {name,group:data.get('group'),active:data.get('active')!=='inactive'}
+      const fields = {name,group:data.get('group'),muscles:data.getAll('muscles'),active:data.get('active')!=='inactive'}
       if (existing) Object.assign(existing,fields)
       else draft.exercises.push({...fields,id:id()})
     },'Exercício salvo.')

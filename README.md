@@ -33,6 +33,8 @@ A base pertence ao navegador e ao endereço em que o aplicativo foi aberto. Expo
 
 Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no exercício. Cada toque em **Salvar série** registra uma série no histórico e preenche a próxima com a última carga, repetições e RPE ou RIR. Ajuste os valores antes de salvar outra série. Use **Concluir exercício** para voltar aos exercícios da categoria. As fichas filtram os exercícios disponíveis nesses grupos.
 
+No **Histórico**, as séries de força são agrupadas em semanas de segunda a domingo, numeradas desde a primeira semana registrada. Cada resumo mostra o total de séries, a divisão por movimento (Empurrada, Puxada, Pernas e Core), a divisão por musculatura e o detalhe por exercício. Em **Gerenciar dados**, configure uma ou mais musculaturas para cada exercício. Uma série entra no total de cada músculo selecionado, então os subtotais musculares se sobrepõem. As novas séries salvam uma cópia do grupo de movimento e das musculaturas; registros antigos usam a classificação atual do exercício.
+
 ## Sincronização privada
 
 1. No GitHub, em **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, crie um token para a conta **MG19-Coder**.

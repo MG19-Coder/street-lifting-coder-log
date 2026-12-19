@@ -45,3 +45,9 @@ progress{width:100%;accent-color:var(--green)}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
 a{color:var(--green)}
 .tile[aria-pressed=true]{border-color:var(--green);background:#203429}
+
+.weekly-summary>summary{font-weight:750;color:var(--green)}
+.weekly-summary h3{margin-top:1rem}
+.exercise-breakdown{display:grid;gap:.25rem;margin-top:.5rem}
+.exercise-row{padding:.6rem 0;border-top:1px solid var(--line)}
+select[multiple]{min-height:9rem}
