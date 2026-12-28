@@ -31,11 +31,12 @@ const action = (name,label,key='') => `<button type="button" data-action="${name
 const positive = 'min="0.01" step="0.01" required'
 const effortField = (name,label,value) => field(name,label,value,'min="0" max="10" step="0.5"')
 const nameField = (label,value) => field('name',label,value,'required maxlength="100"','text')
-const activityCopy = ['Street Lifting, musculação e calistenia','Distância, tempo e ritmo por km',
-  'Distância, tempo e ritmo por 100 m','Estática e dinâmica','Histórico de pesagens']
-const tiles = `<div class="grid">${Object.entries(types).map(([key,label],index) =>
-  `<button type="button" class="tile" data-action="activity" data-key="${key}"><strong>${label}</strong><small>${activityCopy[index]}</small></button>`
+const activityCopy = {force:'Street Lifting',run:'Distância, tempo e ritmo por km',
+  swim:'Distância, tempo e ritmo por 100 m',apnea:'Estática e dinâmica'}
+const tiles = `<div class="grid">${Object.entries(types).filter(([key])=>key!=='weight').map(([key,label]) =>
+  `<button type="button" class="tile" data-action="activity" data-key="${key}"><strong>${label}</strong><small>${activityCopy[key]}</small></button>`
 ).join('')}</div>`
+const bodyweightTile = '<div class="panel"><h2>Peso corporal</h2><p class="muted">Registre e acompanhe suas pesagens separadamente dos treinos.</p>'+action('activity','Registrar peso','weight')+'</div>'
 
 let state, timer
 let view = 'Início'
@@ -118,7 +119,7 @@ function home() {
     ${card('Peso corporal',valueLabel(records.find(item => item.type==='weight')?.weight,'kg'))}
     ${card('Dias de treino nesta semana',days.size)}${card('Corrida no mês',valueLabel(total('run'),'km'))}
     ${card('Natação no mês',valueLabel(total('swim'),'m'))}</div>
-    <h2>Iniciar treinamento</h2>${tiles}<h2>Minhas metas</h2>${goalCards()}`
+    <h2>Iniciar treinamento</h2>${tiles}${bodyweightTile}<h2>Minhas metas</h2>${goalCards()}`
 }
 
 function exerciseField(items,value) {
@@ -573,7 +574,7 @@ function numberSets() {
 }
 
 function render(focus=false) {
-  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles, 'Força':forcePicker,'Registro':training,
+  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles+bodyweightTile, 'Força':forcePicker,'Registro':training,
     'Histórico':history,'Evolução':evolution,'Metas':goals,'Fichas':routines,'Dados':dataView }
   screen.innerHTML = pages[view]()
   document.querySelectorAll('nav button').forEach(button => {
