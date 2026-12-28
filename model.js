@@ -91,7 +91,7 @@ export function valid(state) {
       if (item.type === 'force') return exercise(item.exercise) && styles.includes(item.category) &&
         (item.movement === undefined || groups.includes(item.movement)) &&
         (item.muscles === undefined || muscleList(item.muscles)) && Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every(set => set && num(set.load,0) &&
-          time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale))
+          time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale) && (set.holdSeconds == null || time(set.holdSeconds)))
       if (item.type === 'weight') return num(item.weight,.01)
       if (item.type === 'apnea') return Object.hasOwn(apnea,item.category) && (staticApnea(item.category) ?
         time(item.seconds) && item.distance === undefined : num(item.distance,.01) && item.seconds === undefined)

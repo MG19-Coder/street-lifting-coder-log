@@ -68,7 +68,7 @@ const musclesFor = item => item.muscles ?? exerciseInfo(item)?.muscles ??
   defaultMuscles(exerciseInfo(item)?.name,movementFor(item))
 const maxPoint = entries => entries.length ? Math.max(...entries.map(point => point.value)) : null
 const metricInfo = key => metrics(state).find(([option]) => option===key)
-const setText = set => `${fmt(set.load)} kg × ${set.reps}`
+const setText = set => `${fmt(set.load)} kg × ${set.reps}${set.holdSeconds == null ? '' : ` · Isometria ${set.holdSeconds} s`}`
 
 function durationFields(seconds) {
   return `<div class="fields">
@@ -156,8 +156,9 @@ function exerciseField(items,value) {
 
 function setRow(set={}) {
   return `<fieldset class="set"><legend>Série</legend><div class="fields">
-    ${field('load','Carga (kg)',set.load ?? 0,'min="0" step="0.01" required')}
+    ${field('load','Carga (kg)',set.load ?? '', 'min="0" step="0.01" required')}
     ${field('reps','Repetições',set.reps,'min="1" step="1" required')}
+    ${field('holdSeconds','Isometria (segundos, opcional)',set.holdSeconds ?? '', 'min="1" max="86400" step="1"')}
     ${select('scale','Escala',pairs(['RPE','RIR']),set.scale)}
     ${effortField('effort','Esforço (opcional)',set.effort)}</div>
     ${action('remove-set','Remover série')}</fieldset>`
@@ -197,7 +198,7 @@ function training() {
   const plannedTarget=planTarget ? (planTarget.role==='Principal' ? [
     {sets:2,reps:8,effort:10},{sets:4,reps:5,effort:8},{sets:5,reps:1,effort:9},{sets:3,reps:3,effort:9.5},{sets:3,reps:3,effort:7.5}
   ][planTarget.week-1] : planTarget.role==='Secundário' ? {sets:3,reps:5,effort:8} : {sets:2,reps:10,effort:8}) : null
-  const initialSets=planTarget ? (planTarget.role==='Principal' && planTarget.week===3 ? [...Array.from({length:5},()=>({load:0,reps:1,effort:9,scale:'RPE'})),{load:0,reps:5,effort:9,scale:'RPE'}] : planTarget.role==='Principal' && planTarget.week===4 ? [...Array.from({length:3},()=>({load:0,reps:3,effort:9.5,scale:'RPE'})),{load:0,reps:8,effort:null,scale:'RPE'}] : Array.from({length:plannedTarget.sets},()=>({load:0,reps:plannedTarget.reps,effort:plannedTarget.effort,scale:'RPE'}))) : [lastSet ?? {}]
+  const initialSets=planTarget ? (planTarget.role==='Principal' && planTarget.week===3 ? [...Array.from({length:5},()=>({load:'',reps:1,effort:9,scale:'RPE'})),{load:'',reps:5,effort:9,scale:'RPE'}] : planTarget.role==='Principal' && planTarget.week===4 ? [...Array.from({length:3},()=>({load:'',reps:3,effort:9.5,scale:'RPE'})),{load:'',reps:8,effort:null,scale:'RPE'}] : Array.from({length:plannedTarget.sets},()=>({load:'',reps:plannedTarget.reps,effort:plannedTarget.effort,scale:'RPE'}))) : [lastSet ?? {}]
   if (activity==='force') {
     const exercises = available()
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
@@ -742,6 +743,7 @@ function submitTraining(data) {
     const reps = data.getAll('reps')
     const efforts = data.getAll('effort')
     const scales = data.getAll('scale')
+    const holdSeconds = data.getAll('holdSeconds')
     record.category = data.get('category') ?? forceRecord?.category
     record.exercise = data.get('exercise')
     const exercise = state.exercises.find(item => item.id===record.exercise)
@@ -751,7 +753,7 @@ function submitTraining(data) {
     if(planTarget) Object.assign(record,{planCycle:planTarget.cycle,planWeek:planTarget.week,planDay:planTarget.day,planSlot:planTarget.slot,planRole:planTarget.role})
     lastExercise = record.exercise
     record.sets = data.getAll('load').map((load,index) =>
-      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index]}))
+      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index],...(holdSeconds[index]===''?{}:{holdSeconds:Number(holdSeconds[index])})}))
     if (!editing && !planTarget) {
       const [nextSet] = record.sets
       void update(draft => {
