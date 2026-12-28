@@ -299,9 +299,13 @@ function forceStats() {
 
 function metricSections() {
   const all=metrics(state)
-  const force=all.filter(([key])=>key.startsWith('force:'))
+  const forceStyle=(style)=>all.filter(([key])=>key.startsWith('force:'+style+':'))
+  const combined=all.filter(([key])=>key.startsWith('force:')&&key.split(':').length===2)
   return [
-    ['Força · Street Lifting, musculação e calistenia',force],
+    ['Street Lifting',forceStyle('Street Lifting')],
+    ['Musculação',forceStyle('Musculação')],
+    ['Calistenia',forceStyle('Calistenia')],
+    ['Força · histórico combinado',combined],
     ['Corrida',all.filter(([key])=>key==='run')],
     ['Natação',all.filter(([key])=>key==='swim')],
     ['Peso corporal',all.filter(([key])=>key==='weight')],
@@ -319,8 +323,10 @@ function evolution() {
   if (!metricInfo(metric)) metric='apnea:dry'
   const [,label,unit]=metricInfo(metric)
   const entries=points(state,metric)
-  const [type,exercise]=metric.split(':')
-  const strength=type==='force'?sorted(state.records.filter(item=>item.exercise===exercise)):[]
+  const [type,category,exerciseId]=metric.split(':')
+  const exercise=type==='force'?(exerciseId??category):null
+  const forceStyle=exerciseId?category:null
+  const strength=type==='force'?sorted(state.records.filter(item=>item.exercise===exercise&&(!forceStyle||item.category===forceStyle))):[]
   const estimate=strength.flatMap(item=>item.sets).filter(set=>set.load>0&&set.reps<=10)
     .reduce((best,set)=>Math.max(best,set.reps===1?set.load:set.load*(1+set.reps/30)),0)
   const sections=metricSections().map(([section,items])=>
