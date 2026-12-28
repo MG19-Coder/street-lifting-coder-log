@@ -439,7 +439,8 @@ function exerciseForm(item) {
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
-    saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'
+    saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
+    (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
 }
 
 function dataView() {
@@ -639,6 +640,17 @@ document.addEventListener('click',event => {
     case 'delete-record': remove('records',key,'este registro'); break
     case 'delete-goal': remove('goals',key,'esta meta'); break
     case 'delete-routine': remove('routines',key,'esta ficha'); break
+    case 'delete-exercise':
+      if (confirm('Excluir este exercício, todos os registros e metas associados, e removê-lo das fichas?')) {
+        void update(draft => {
+          draft.exercises=draft.exercises.filter(item=>item.id!==key)
+          draft.records=draft.records.filter(item=>item.type!=='force'||item.exercise!==key)
+          draft.routines=draft.routines.map(item=>({...item,exercises:item.exercises.filter(id=>id!==key)}))
+            .filter(item=>item.exercises.length)
+          draft.goals=draft.goals.filter(item=>item.metric!==`force:${key}`)
+        },'Exercício excluído.','Dados')
+      }
+      break
     case 'add-set':
       screen.querySelector('#sets').insertAdjacentHTML('beforeend',setRow())
       numberSets()
