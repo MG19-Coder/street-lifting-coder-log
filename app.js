@@ -59,6 +59,8 @@ function say(message) {
 }
 
 const exerciseName = key => state.exercises.find(item => item.id===key)?.name ?? 'Exercício'
+const exerciseRecency = item => Math.max(item.lastUsedAt ?? 0,item.createdAt ?? 0)
+const recentFirst = items => [...items].sort((a,b) => exerciseRecency(b)-exerciseRecency(a))
 const recordName = item => item.type==='force' ? exerciseName(item.exercise) :
   item.type==='apnea' ? apnea[item.category] : types[item.type]
 const exerciseInfo = item => state.exercises.find(exercise => exercise.id===item.exercise)
@@ -92,7 +94,7 @@ function home() {
 }
 
 function exerciseField(items,value) {
-  return select('exercise','Exercício',[['','Selecione…'],...items.map(item => [item.id,`${item.name} · ${item.group}`])],value,'required')
+  return select('exercise','Exercício',[['','Selecione…'],...recentFirst(items).map(item => [item.id,`${item.name} · ${item.group}`])],value,'required')
 }
 
 function setRow(set={}) {
@@ -118,8 +120,8 @@ function apneaCards() {
 
 function available() {
   const selected = state.routines.find(item => item.id===routine)
-  return state.exercises.filter(item => item.id===editing?.exercise ||
-    item.active && (!selected || selected.exercises.includes(item.id)))
+  return recentFirst(state.exercises.filter(item => item.id===editing?.exercise ||
+    item.active && (!selected || selected.exercises.includes(item.id))))
 }
 
 function forcePicker() {
@@ -295,41 +297,67 @@ function forceStats() {
       .reduce((sum,item) => sum+item.sets.length,0))).join('')}</div>`
 }
 
+function metricSections() {
+  const all=metrics(state)
+  const force=all.filter(([key])=>key.startsWith('force:'))
+  return [
+    ['Força · Street Lifting, musculação e calistenia',force],
+    ['Corrida',all.filter(([key])=>key==='run')],
+    ['Natação',all.filter(([key])=>key==='swim')],
+    ['Peso corporal',all.filter(([key])=>key==='weight')],
+    ['Apneia · estática',all.filter(([key])=>key==='apnea:dry'||key==='apnea:water')],
+    ['Apneia · dinâmica',all.filter(([key])=>key==='apnea:fins'||key==='apnea:nofins')]
+  ].filter(([,items])=>items.length)
+}
+function metricPicker(name,label,value) {
+  return '<label>'+esc(label)+'<select name="'+esc(name)+'">'+metricSections().map(([section,items])=>
+    '<optgroup label="'+esc(section)+'">'+items.map(([key,text])=>
+      '<option value="'+esc(key)+'" '+(key===value?'selected':'')+'>'+esc(text)+'</option>').join('')+'</optgroup>').join('')+
+    '</select></label>'
+}
 function evolution() {
-  if (!metricInfo(metric)) metric = 'apnea:dry'
-  const [,label,unit] = metricInfo(metric)
-  const entries = points(state,metric)
-  const [type,exercise] = metric.split(':')
-  const strength = type==='force' ? sorted(state.records.filter(item => item.exercise===exercise)) : []
-  const estimate = strength.flatMap(item => item.sets).filter(set => set.load>0 && set.reps<=10)
-    .reduce((best,set) => Math.max(best,set.reps===1?set.load:set.load*(1+set.reps/30)),0)
-  return title('Evolução')+select('metric','Indicador',metrics(state),metric)+
-    `<section class="panel"><h2>${esc(label)}</h2><div class="grid">
-    ${card('Último registro',valueLabel(entries.at(-1)?.value,unit))}
-    ${card(type==='weight'?'Maior peso registrado':'Melhor registro',valueLabel(maxPoint(entries),unit))}
-    ${type==='force'?card('1RM estimado · carga registrada',valueLabel(estimate||null,'kg')):''}</div>
-    ${entries.length?chart(entries,unit)+`<details><summary>Ver valores registrados</summary><ul>${[...entries].reverse().map(point =>
-      `<li>${dateFmt.format(new Date(point.date))} · ${valueLabel(point.value,unit)}</li>`).join('')}</ul></details>`:
-      '<p class="muted">Registre um resultado para acompanhar a evolução.</p>'}</section>
-    ${strength.length?`<section class="panel"><h2>Comparar sessões recentes</h2>${strength.slice(0,2).map(item =>
-      `<p><small>${dateFmt.format(new Date(item.date))}</small><br>${esc(summary(item))}</p>`).join('')}</section>`:''}
-    ${forceStats()}`
+  if (!metricInfo(metric)) metric='apnea:dry'
+  const [,label,unit]=metricInfo(metric)
+  const entries=points(state,metric)
+  const [type,exercise]=metric.split(':')
+  const strength=type==='force'?sorted(state.records.filter(item=>item.exercise===exercise)):[]
+  const estimate=strength.flatMap(item=>item.sets).filter(set=>set.load>0&&set.reps<=10)
+    .reduce((best,set)=>Math.max(best,set.reps===1?set.load:set.load*(1+set.reps/30)),0)
+  const sections=metricSections().map(([section,items])=>
+    '<details class="panel" '+(items.some(([key])=>key===metric)?'open':'')+'><summary>'+esc(section)+
+    ' · '+items.length+' indicadores</summary><div class="grid">'+items.map(([key,text])=>
+    '<button type="button" class="tile" data-action="evolution-metric" data-key="'+esc(key)+'" aria-pressed="'+(key===metric)+'">'+
+    '<strong>'+esc(text)+'</strong></button>').join('')+'</div></details>').join('')
+  return title('Evolução')+'<section class="panel"><h2>Modalidades</h2>'+sections+'</section>'+
+    '<section class="panel"><p class="eyebrow">Indicador selecionado</p><h2>'+esc(label)+'</h2><div class="grid">'+
+    card('Último registro',valueLabel(entries.at(-1)?.value,unit))+
+    card(type==='weight'?'Maior peso registrado':'Melhor registro',valueLabel(maxPoint(entries),unit))+
+    (type==='force'?card('1RM estimado · carga registrada',valueLabel(estimate||null,'kg')):'')+'</div>'+
+    (entries.length?chart(entries,unit)+'<details><summary>Ver valores registrados</summary><ul>'+
+    [...entries].reverse().map(point=>'<li>'+dateFmt.format(new Date(point.date))+' · '+valueLabel(point.value,unit)+'</li>').join('')+
+    '</ul></details>':'<p class="muted">Registre um resultado para acompanhar a evolução.</p>')+'</section>'+
+    (strength.length?'<section class="panel"><h2>Comparar sessões recentes</h2>'+strength.slice(0,2).map(item=>
+      '<p><small>'+dateFmt.format(new Date(item.date))+'</small><br>'+esc(summary(item))+'</p>').join('')+'</section>':'')+
+    forceStats()
 }
-
 function goalCards(manage=false) {
-  return state.goals.map(item => {
-    const [,,unit] = metricInfo(item.metric)
-    const entries = points(state,item.metric)
-    const current = item.metric==='weight' ? entries.at(-1)?.value : maxPoint(entries)
-    const ratio = current==null ? 0 : item.down ? item.target/current : current/item.target
-    const percent = Math.round(Math.min(ratio,1)*100)
-    return `<article class="panel"><div class="split"><h3>${esc(item.name)}</h3><strong>${percent}%</strong></div>
-      <progress max="100" value="${percent}" aria-label="${esc(item.name)}"></progress>
-      <small>${valueLabel(current,unit)} / ${valueLabel(item.target,unit)}</small>
-      ${manage?`<div class="actions">${action('delete-goal','Excluir meta',item.id)}</div>`:''}</article>`
-  }).join('') || '<p class="muted">Nenhuma meta cadastrada.</p>'
+  const sections=metricSections().map(([section,items])=>{
+    const goals=state.goals.filter(item=>items.some(([key])=>key===item.metric))
+    if(!goals.length)return ''
+    return '<section class="goal-section"><h2>'+esc(section)+'</h2><div class="grid">'+goals.map(item=>{
+      const [,,unit]=metricInfo(item.metric)
+      const entries=points(state,item.metric)
+      const current=item.metric==='weight'?entries.at(-1)?.value:maxPoint(entries)
+      const ratio=current==null?0:item.down?item.target/current:current/item.target
+      const percent=Math.round(Math.min(ratio,1)*100)
+      return '<article class="panel"><div class="split"><h3>'+esc(item.name)+'</h3><strong>'+percent+'%</strong></div>'+
+        '<progress max="100" value="'+percent+'" aria-label="'+esc(item.name)+'"></progress>'+
+        '<small>'+valueLabel(current,unit)+' / '+valueLabel(item.target,unit)+'</small>'+
+        (manage?'<div class="actions">'+action('delete-goal','Excluir meta',item.id)+'</div>':'')+'</article>'
+    }).join('')+'</div></section>'
+  }).join('')
+  return sections||'<p class="muted">Nenhuma meta cadastrada.</p>'
 }
-
 function goalTarget(key) {
   const [,,unit] = metricInfo(key)
   return unit==='s'?durationFields():field('target',`Valor desejado (${unit})`,'',positive)+
@@ -337,9 +365,7 @@ function goalTarget(key) {
 }
 
 function goals() {
-  return title('Metas')+goalCards(true)+`<form class="panel" id="goal"><h2>Nova meta</h2>
-    ${nameField('Nome')}${select('goalMetric','Indicador',metrics(state),'run')}
-    <div id="goal-target">${goalTarget('run')}</div>${saveButton('Salvar meta')}</form>`
+  return title('Metas')+'<section class="panel"><h2>Metas por modalidade</h2><p class="muted">As metas ficam agrupadas pela atividade escolhida.</p></section>'+goalCards(true)+'<form class="panel" id="goal"><h2>Nova meta</h2>'+nameField('Nome')+metricPicker('goalMetric','Modalidade e indicador','run')+'<div id="goal-target">'+goalTarget('run')+'</div>'+saveButton('Salvar meta')+'</form>'
 }
 
 function routines() {
@@ -382,7 +408,7 @@ function dataView() {
     <div class="actions">${action('export','Exportar backup')}${action('import','Restaurar backup')}</div>
     <input type="file" accept=".json,application/json" hidden id="backup-file"></section>
     <section class="panel"><h2>Novo exercício</h2>${exerciseForm()}</section>
-    <section class="panel"><h2>Biblioteca de exercícios</h2>${state.exercises.map(item =>
+    <section class="panel"><h2>Biblioteca de exercícios</h2>${recentFirst(state.exercises).map(item =>
     `<details><summary>${esc(item.name)}${item.active?'':' (desativado)'}</summary>${exerciseForm(item)}</details>`).join('')}</section>`
 }
 
@@ -534,6 +560,10 @@ document.addEventListener('click',event => {
       forceGroup = ''
       go(activity==='force'?'Força':'Registro')
       break
+    case 'evolution-metric':
+      metric=key
+      go('Evolução')
+      break
     case 'force-group':
       forceGroup = key
       go('Força')
@@ -542,7 +572,7 @@ document.addEventListener('click',event => {
       lastExercise = key
       forceRecord = null
       lastSet = null
-      go('Registro')
+      void update(draft=>{const exercise=draft.exercises.find(item=>item.id===key);if(exercise)exercise.lastUsedAt=Date.now()},'Exercício selecionado.','Registro')
       break
     case 'back-force':
       forceRecord = null
@@ -741,7 +771,7 @@ document.addEventListener('submit',event => {
       const existing = draft.exercises.find(item => item.id===form.dataset.exercise)
       const fields = {name,group:data.get('group'),muscles:data.getAll('muscles'),active:data.get('active')!=='inactive'}
       if (existing) Object.assign(existing,fields)
-      else draft.exercises.push({...fields,id:id()})
+      else draft.exercises.push({...fields,id:id(),createdAt:Date.now()})
     },'Exercício salvo.')
   }
 })
