@@ -35,6 +35,10 @@ Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no
 
 Em **Evolução**, acompanhe os indicadores de Street Lifting, peso corporal e as quatro categorias de apneia estática e dinâmica. Corrida e natação não aparecem na interface atual.
 
+## Treino de apneia
+
+Cada sessão pode ter várias séries, com tempo ou distância por série e ventilação/descanso. O recorde usa o melhor resultado da sessão. Na **apneia estática seca**, configure séries, duração da apneia e ventilação em minutos e segundos. O cronômetro mostra a preparação, a contagem da série e o descanso; os sinais sonoros podem ser desligados. Os tempos são definidos por você e não aumentam automaticamente.
+
 No **Histórico**, as séries de força são agrupadas em semanas de segunda a domingo, numeradas desde a primeira semana registrada. Cada resumo mostra o total de séries, a divisão por movimento (Empurrada, Puxada, Pernas e Core), a divisão por musculatura e o detalhe por exercício. Em **Gerenciar dados**, configure uma ou mais musculaturas para cada exercício. Uma série entra no total de cada músculo selecionado, então os subtotais musculares se sobrepõem. As novas séries salvam uma cópia do grupo de movimento e das musculaturas; registros antigos usam a classificação atual do exercício.
 
 ## Sincronização privada

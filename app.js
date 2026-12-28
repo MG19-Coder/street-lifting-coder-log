@@ -37,7 +37,7 @@ const tiles = `<div class="grid">${['force','apnea'].map(key => [key,types[key]]
 ).join('')}</div>`
 const bodyweightTile = '<div class="panel"><h2>Peso corporal</h2><p class="muted">Registre e acompanhe suas pesagens separadamente dos treinos.</p>'+action('activity','Registrar peso','weight')+'</div>'
 
-let state, timer, apneaTimer, apneaTimerInterval, apneaWakeLock
+let state, timer, apneaTimer, apneaTimerInterval, apneaWakeLock, apneaAudioContext
 let view = 'Início'
 let activity = 'force'
 let editing = null
@@ -120,6 +120,12 @@ function durationFields(seconds) {
     ${field('seconds','Segundos',seconds==null?0:seconds%60,'min="0" max="59" step="1" required')}</div>`
 }
 
+function durationConfig(prefix,label) {
+  return `<fieldset class="set"><legend>${esc(label)}</legend><div class="fields">
+    ${field(prefix+'Minutes','Minutos','','min="0" step="1"')}
+    ${field(prefix+'Seconds','Segundos','0','min="0" max="59" step="1"')}</div></fieldset>`
+}
+
 function home() {
   const now = new Date()
   const week = new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7)
@@ -151,13 +157,13 @@ function apneaFields(category,record) {
   const attempts=previous?.attempts?.length?previous.attempts:[{
     value:staticApnea(category)?previous?.seconds:previous?.distance,restSeconds:previous?0:60
   }]
-  return `${category==='dry'?`<section class="panel"><h2>Cronômetro de apneia seca</h2>
-      <p class="muted">Defina a duração e o descanso para esta sessão. O cronômetro não aumenta os tempos automaticamente.</p>
-      <div class="fields">${field('timerRounds','Séries','','min="1" max="100" step="1"')}
-      ${field('timerTarget','Duração alvo por tentativa (segundos)','','min="1" max="3600" step="1"')}
-      ${field('timerRest','Descanso entre tentativas (segundos)','','min="0" max="3600" step="1"')}</div>
-      <div class="actions">${action('start-apnea-timer','Iniciar cronômetro')}</div><div id="apnea-timer-status"></div></section>`:''}
-    <p class="muted">Registre cada tentativa da sessão. O melhor tempo ou distância será o recorde da sessão.</p>
+  return `${category==='dry'?`<section class="panel"><h2>Treino de apneia estática seca</h2>
+      <p class="muted">Monte as séries com o tempo de apneia e de ventilação que você definiu. Os tempos não aumentam automaticamente.</p>
+      ${field('timerRounds','Séries','','min="1" max="100" step="1"')}
+      <div class="fields">${durationConfig('timerTarget','Apneia por série')}${durationConfig('timerRest','Ventilação/descanso')}</div>
+      <label class="check-label"><input type="checkbox" name="timerSound" checked> Sinais sonoros do cronômetro</label>
+      <div class="actions">${action('start-apnea-timer','Iniciar treino')}</div><div id="apnea-timer-status"></div></section>`:''}
+    <p class="muted">Cada série fica registrada no treino; o recorde considera a melhor série.</p>
     <div id="apnea-sets">${attempts.map((attempt,index)=>apneaSet(category,attempt,index)).join('')}</div>
     <div class="actions">${action('add-apnea-set','Adicionar série')}</div>`
 }
@@ -165,9 +171,10 @@ function apneaFields(category,record) {
 function apneaSet(category,attempt={},index=0) {
   const staticMode=staticApnea(category)
   return `<fieldset class="set apnea-set"><legend>Série ${index+1}</legend>
-    ${staticMode?durationFields(attempt.value).replaceAll('name="minutes"','name="attemptMinutes"').replaceAll('name="seconds"','name="attemptSeconds"'):
+    ${staticMode?`<div class="fields">${field('attemptMinutes','Apneia · minutos',attempt.value==null?'':Math.floor(attempt.value/60),'min="0" step="1" required')}
+      ${field('attemptSeconds','Apneia · segundos',attempt.value==null?0:attempt.value%60,'min="0" max="59" step="1" required')}</div>`:
       field('attemptDistance','Distância (m)',attempt.value,positive)}
-    ${field('restSeconds','Descanso após a série (segundos)',attempt.restSeconds??60,'min="0" step="1" required')}
+    ${field('restSeconds','Ventilação/descanso após a série (segundos)',attempt.restSeconds??60,'min="0" step="1" required')}
     ${action('remove-apnea-set','Remover série')}</fieldset>`
 }
 
@@ -192,15 +199,48 @@ function stopApneaTimer() {
   apneaWakeLock=null
 }
 
+function playApneaBeep(frequency=760,duration=.12,delay=0) {
+  if(!apneaTimer?.sound) return
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext
+  if(!AudioContextClass) return
+  try {
+    apneaAudioContext??=new AudioContextClass()
+    if(apneaAudioContext.state==='suspended') void apneaAudioContext.resume()
+    const oscillator=apneaAudioContext.createOscillator()
+    const gain=apneaAudioContext.createGain()
+    const start=apneaAudioContext.currentTime+delay
+    oscillator.type='sine'
+    oscillator.frequency.value=frequency
+    gain.gain.setValueAtTime(.0001,start)
+    gain.gain.exponentialRampToValueAtTime(.13,start+.015)
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration)
+    oscillator.connect(gain)
+    gain.connect(apneaAudioContext.destination)
+    oscillator.start(start)
+    oscillator.stop(start+duration+.02)
+  } catch {}
+}
+
 function apneaTimerStatus() {
   const target=screen.querySelector('#apnea-timer-status')
   if(!target || !apneaTimer) return
   const phase=apneaTimer.phase
-  const labels={prepare:'Prepare-se: apneia em',hold:'Apneia · tempo restante',rest:'Descanso · tempo restante',done:'Sessão cronometrada concluída'}
+  const labels={prepare:'Prepare-se · apneia em',hold:'Apneia · tempo restante',rest:'Ventilação · tempo restante',done:'Treino cronometrado concluído'}
   const remaining=phase==='done'?0:Math.max(0,Math.ceil((apneaTimer.endAt-Date.now())/1000))
+  const cue=phase==='prepare'&&[10,3,2,1].includes(remaining)?remaining:
+    phase==='hold'&&[30,3,2,1].includes(remaining)?remaining:
+    phase==='rest'&&[10,3,2,1].includes(remaining)?remaining:null
+  const cueKey=cue==null?'':`${phase}:${cue}`
+  if(cueKey&&cueKey!==apneaTimer.lastCue) {
+    apneaTimer.lastCue=cueKey
+    playApneaBeep(cue===1?920:cue===2?760:cue===3?640:cue===30?560:480)
+  }
+  if(phase==='hold'&&apneaTimer.lastPhase!=='hold') playApneaBeep(880,.2)
+  if(phase==='rest'&&apneaTimer.lastPhase!=='rest') playApneaBeep(420,.18)
+  apneaTimer.lastPhase=phase
   target.innerHTML=`<article class="panel"><strong class="metric">${labels[phase]} ${phase==='done'?'':clock(remaining)}</strong>
     ${phase==='done'?'':`<p>Série ${apneaTimer.round} de ${apneaTimer.rounds}</p>`}
-    <div class="actions">${phase==='hold'?action('stop-apnea-attempt','Encerrar tentativa'):''}
+    <div class="actions">${phase==='hold'?action('stop-apnea-attempt','Encerrar série'):''}
     ${phase==='done'?'':action('cancel-apnea-timer','Cancelar cronômetro')}</div></article>`
 }
 
@@ -236,30 +276,42 @@ function nextTimedAttempt() {
     apneaTimerStatus()
     clearInterval(apneaTimerInterval)
     apneaTimerInterval=null
+    playApneaBeep(520,.16,0)
+    playApneaBeep(660,.16,.22)
+    playApneaBeep(880,.2,.44)
     return
   }
   apneaTimer.round++
-  startApneaPhase('prepare',10)
+  startApneaPhase('prepare',3)
 }
 
 function beginApneaTimer() {
   const roundsField=screen.querySelector('[name="timerRounds"]')
-  const targetField=screen.querySelector('[name="timerTarget"]')
-  const restField=screen.querySelector('[name="timerRest"]')
   const rounds=Number(roundsField?.value)
-  const target=Number(targetField?.value)
-  const rest=Number(restField?.value)
+  const targetMinutes=Number(screen.querySelector('[name="timerTargetMinutes"]').value||0)
+  const targetSeconds=Number(screen.querySelector('[name="timerTargetSeconds"]').value||0)
+  const restMinutes=Number(screen.querySelector('[name="timerRestMinutes"]').value||0)
+  const restSeconds=Number(screen.querySelector('[name="timerRestSeconds"]').value||0)
+  const target=targetMinutes*60+targetSeconds
+  const rest=restMinutes*60+restSeconds
   if(!Number.isSafeInteger(rounds)||rounds<1||rounds>100||!Number.isSafeInteger(target)||target<1||target>3600||
-    !restField?.value.trim()||!Number.isSafeInteger(rest)||rest<0||rest>3600) {
-    say('Informe séries, duração alvo e descanso em segundos.')
+    !Number.isSafeInteger(rest)||rest<0||rest>3600||!Number.isSafeInteger(targetMinutes)||targetMinutes<0||
+    !Number.isSafeInteger(targetSeconds)||targetSeconds<0||targetSeconds>59||!Number.isSafeInteger(restMinutes)||
+    restMinutes<0||!Number.isSafeInteger(restSeconds)||restSeconds<0||restSeconds>59) {
+    say('Informe as séries, o tempo de apneia e o de ventilação.')
     return
   }
   const category=screen.querySelector('[name="category"]').value
   if(category!=='dry') { say('O cronômetro está disponível somente para apneia estática seca.'); return }
   clearInterval(apneaTimerInterval)
+  const sound=screen.querySelector('[name="timerSound"]')?.checked??true
+  apneaTimer={rounds,target,rest,round:1,sound,phase:'prepare',phaseStarted:Date.now(),endAt:Date.now()+10_000}
   screen.querySelector('#apnea-sets').innerHTML=Array.from({length:rounds},(_,index)=>apneaSet(category,{restSeconds:rest},index)).join('')
   numberApneaSets()
-  apneaTimer={rounds,target,rest,round:1,phase:'prepare',phaseStarted:Date.now(),endAt:Date.now()+10_000}
+  if(sound) {
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext
+    if(AudioContextClass) try { apneaAudioContext??=new AudioContextClass(); void apneaAudioContext.resume() } catch {}
+  }
   if(navigator.wakeLock?.request) void navigator.wakeLock.request('screen').then(lock=>{
     if(apneaTimer) apneaWakeLock=lock
     else void lock.release()
