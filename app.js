@@ -574,7 +574,7 @@ function numberSets() {
 }
 
 function render(focus=false) {
-  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles+bodyweightTile, 'Força':forcePicker,'Registro':training,
+  const pages = { 'Início':home,'Treino':() => title('Escolher modalidade')+tiles, 'Força':forcePicker,'Registro':training,
     'Histórico':history,'Evolução':evolution,'Metas':goals,'Fichas':routines,'Dados':dataView }
   screen.innerHTML = pages[view]()
   document.querySelectorAll('nav button').forEach(button => {
