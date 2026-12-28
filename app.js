@@ -90,7 +90,7 @@ function addedOneRm(exercise) {
   const estimate=bodyweight?state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
     .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0):0
-  const maximum=Math.max(exercise?.oneRm??0,estimate)
+  const maximum=exercise?.oneRm??estimate
   return maximum?Math.round(maximum):null
 }
 function exerciseOneRm(exercise) {
@@ -99,7 +99,7 @@ function exerciseOneRm(exercise) {
   const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
     .reduce((best,set)=>Math.max(best,set.load*(1+set.reps/30)),0)
-  const maximum=Math.max(exercise.oneRm??0,estimate)
+  const maximum=exercise.oneRm??estimate
   return maximum?Math.round(maximum):null
 }
 const periodChoices = [['all','Todo o período'],['week','Últimas 4 semanas'],
@@ -509,7 +509,7 @@ function exerciseForm(item) {
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
     '<label class="check-label"><input type="checkbox" name="includeBodyweight"'+(usesBodyweight(item)?' checked':'')+'> Somar meu peso corporal ao total deste exercício</label>'+
-    field('oneRm',usesBodyweight(item)?'1RM da carga externa (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="1" step="1"')+
+    field('oneRm',usesBodyweight(item)?'1RM da carga externa (kg)':'1RM do exercício (kg)',item?(item.oneRm??exerciseOneRm(item)??''):'','min="1" step="1"')+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
     saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
     (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
@@ -927,6 +927,11 @@ function submitTraining(data) {
         record.sets = [...(previous?.sets ?? []), nextSet]
         draft.records = draft.records.filter(item => item.id!==record.id)
         draft.records.push(record)
+        const exercise=draft.exercises.find(item=>item.id===record.exercise)
+        const bodyweight=usesBodyweight(exercise)?sorted(draft.records.filter(item=>item.type==='weight'))[0]?.weight??0:0
+        const estimate=record.sets.filter(set=>set.reps<=10).reduce((best,set)=>
+          Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0)
+        if(exercise && estimate>(exercise.oneRm??0)) exercise.oneRm=Math.round(estimate)
       },'Série salva. Confira os valores da próxima série.','Registro',() => {
         forceRecord = record
         lastSet = nextSet
