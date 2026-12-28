@@ -1,6 +1,7 @@
 import { read, save } from './database.js'
 import { connect, disconnect, equal, syncNow } from './sync.js'
 import { types, apnea, styles, groups, muscles, defaultMuscles, initial, staticApnea, metrics, sorted, volume, points, valid } from './model.js'
+import { periodization } from './periodization.js'
 
 const screen = document.querySelector('#screen')
 const notice = document.querySelector('#notice')
@@ -45,10 +46,12 @@ let lastExercise = ''
 let forceGroup = ''
 let forceRecord = null
 let lastSet = null
-const forceGroups = ['Push', 'Pull', 'Legs', 'Core']
+const forceGroups = ['Pull', 'Push', 'Legs', 'Core']
 let filter = ''
 let historyPeriod = 'all'
 let evolutionPeriod = 'all'
+let planWeek = 1
+let planPrescription = null
 let metric = 'apnea:dry'
 let busy = false
 let syncConfig, syncTimer
@@ -139,22 +142,37 @@ function available() {
 
 function forcePicker() {
   const options = recentFirst(available().filter(item => item.group === forceGroup))
-  return title(forceGroup ? forceGroups[groups.indexOf(forceGroup)] : 'Treino de força') +
+  const orderedGroups=[groups[1],groups[0],groups[2],groups[3]]
+  return title(forceGroup ? forceGroups[orderedGroups.indexOf(forceGroup)] : 'Treino de força') +
     select('routine','Organização',[['','Treino livre'],...state.routines.map(item => [item.id,item.name])],routine) +
-    `<div class="grid">${groups.map((group,index) => `<button class="tile" data-action="force-group" data-key="${group}" aria-pressed="${group===forceGroup}">
+    `<div class="grid">${orderedGroups.map((group,index) => `<button class="tile" data-action="force-group" data-key="${group}" aria-pressed="${group===forceGroup}">
       <strong>${forceGroups[index]}</strong><small>${group}</small></button>`).join('')}</div>` +
     (forceGroup ? `<h2>Exercícios</h2><div class="grid">${options.map(item =>
       `<button class="tile" data-action="force-exercise" data-key="${esc(item.id)}"><strong>${esc(item.name)}</strong></button>`
     ).join('') || '<p class="muted">Nenhum exercício ativo nesta categoria.</p>'}</div>` : '') +
-    '<button data-view="Fichas">Fichas de treino</button>'
+    '<section class="panel"><h2>Periodização · 6 dias</h2>'+
+    select('planWeek','Semana',periodization.map(item=>[String(item.week),`Semana ${item.week} · ${item.phase}`]),String(planWeek))+
+    periodization[planWeek-1].days.filter((item,index,all)=>all.findIndex(other=>other.day===item.day)===index)
+      .sort((a,b)=>a.day-b.day).map(day=>`<details class="panel"><summary>Dia ${day.day} · ${day.weekday}</summary>
+      <div class="exercise-breakdown">${periodization[planWeek-1].days.filter(item=>item.day===day.day).map(item=>{
+        const index=periodization[planWeek-1].days.indexOf(item)
+        return `<div class="exercise-row"><div class="split"><strong>${esc(item.name)}</strong>${action('plan-start','Registrar',String(index))}</div>
+        <small>${item.sets} séries · ${esc(item.reps)} reps · RPE ${esc(item.rpe)} · ${esc(item.percent)} de 1RM</small></div>`
+      }).join('')}</div></details>`).join('')+`</section>
+    <button data-view="Fichas">Fichas de treino</button>`
 }
 
 function training() {
   let fields
-  const initialSets=[lastSet ?? {}]
+  const prescription=planPrescription
+  const planReps=prescription?Number(prescription.reps.match(/\d+/)?.[0] ?? 1):undefined
+  const initialSets=[lastSet ?? (prescription?{reps:planReps,effort:Number(prescription.rpe.match(/\d+/)?.[0]),scale:'RPE'}:{})]
   if (activity==='force') {
     const exercises = available()
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
+      ${prescription?`<article class="panel"><h2>Prescrição · Semana ${planWeek} · Dia ${prescription.day}</h2>
+      <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
+      <small>A prescrição é uma referência. Registre abaixo o resultado realizado.</small></article>`:''}
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
       ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
       <div id="reference"></div>
@@ -624,6 +642,22 @@ document.addEventListener('click',event => {
       lastSet = null
       void update(draft=>{const exercise=draft.exercises.find(item=>item.id===key);if(exercise)exercise.lastUsedAt=Date.now()},'Exercício selecionado.','Registro')
       break
+    case 'plan-start': {
+      const item=periodization[planWeek-1].days[Number(key)]
+      if (!item) break
+      const clean=item.name.replace(/^(Suporte|Isolado|Acessório|Acessorio|Bíceps|Biceps|Ombro|Core Heavy|Core|Panturrilhas):\s*/i,'')
+        .replace(/\s*\([^)]*\)/g,'').split(' / ')[0].trim()
+      const existing=state.exercises.find(exercise=>exercise.name.toLowerCase()===clean.toLowerCase())
+      const group=/bar|rosca|remada|pull/i.test(clean)?'Puxada':/paralela|dips|tríceps|triceps|flexão|flexao|elevação|elevacao/i.test(clean)?'Empurrada':/agachamento|afundo|stiff|panturrilha/i.test(clean)?'Pernas':'Core'
+      const nextExercise=existing??{id:id(),name:clean,group,muscles:defaultMuscles(clean,group),active:true,createdAt:Date.now()}
+      const begin=()=>{
+        activity='force';editing=null;routine='';forceGroup=group;lastExercise=nextExercise.id
+        forceRecord=null;planPrescription=item;lastSet=null;go('Registro')
+      }
+      if(existing) begin()
+      else void update(draft=>{draft.exercises.push(nextExercise)},'Exercício adicionado à biblioteca.','Registro',begin)
+      break
+    }
     case 'back-force':
       forceRecord = null
       lastSet = null
@@ -697,6 +731,10 @@ document.addEventListener('change',async event => {
   const control = event.target
   if (busy) return
   switch (control.name) {
+    case 'planWeek':
+      planWeek=Number(control.value)
+      render()
+      break
     case 'exercise':
       if (view==='Registro') reference()
       break
