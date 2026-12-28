@@ -97,8 +97,14 @@ export function valid(state) {
         (item.muscles === undefined || muscleList(item.muscles)) && Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every(set => set && num(set.load,0) &&
           time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale) && (set.holdSeconds == null || time(set.holdSeconds)))
       if (item.type === 'weight') return num(item.weight,.01)
-      if (item.type === 'apnea') return Object.hasOwn(apnea,item.category) && (staticApnea(item.category) ?
-        time(item.seconds) && item.distance === undefined : num(item.distance,.01) && item.seconds === undefined)
+      if (item.type === 'apnea') {
+        const staticMode=staticApnea(item.category)
+        const attempts=item.attempts
+        const attemptsValid=attempts===undefined || Array.isArray(attempts) && attempts.length>0 &&
+          attempts.every(attempt=>attempt && num(attempt.value,.01) && Number.isSafeInteger(attempt.restSeconds) && attempt.restSeconds>=0)
+        return Object.hasOwn(apnea,item.category) && attemptsValid && (staticMode ?
+          time(item.seconds) && item.distance === undefined : num(item.distance,.01) && item.seconds === undefined)
+      }
       return num(item.distance,.01) && time(item.seconds) && effort(item.effort)
     })
 }

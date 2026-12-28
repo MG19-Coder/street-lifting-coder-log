@@ -31,14 +31,13 @@ const action = (name,label,key='') => `<button type="button" data-action="${name
 const positive = 'min="0.01" step="0.01" required'
 const effortField = (name,label,value) => field(name,label,value,'min="0" max="10" step="0.5"')
 const nameField = (label,value) => field('name',label,value,'required maxlength="100"','text')
-const activityCopy = {force:'Street Lifting',run:'Distância, tempo e ritmo por km',
-  swim:'Distância, tempo e ritmo por 100 m',apnea:'Estática e dinâmica'}
-const tiles = `<div class="grid">${Object.entries(types).filter(([key])=>key!=='weight').map(([key,label]) =>
+const activityCopy = {force:'Street Lifting',apnea:'Tentativas, intervalos e recordes'}
+const tiles = `<div class="grid">${['force','apnea'].map(key => [key,types[key]]).map(([key,label]) =>
   `<button type="button" class="tile" data-action="activity" data-key="${key}"><strong>${label}</strong><small>${activityCopy[key]}</small></button>`
 ).join('')}</div>`
 const bodyweightTile = '<div class="panel"><h2>Peso corporal</h2><p class="muted">Registre e acompanhe suas pesagens separadamente dos treinos.</p>'+action('activity','Registrar peso','weight')+'</div>'
 
-let state, timer
+let state, timer, apneaTimer, apneaTimerInterval, apneaWakeLock
 let view = 'Início'
 let activity = 'force'
 let editing = null
@@ -126,14 +125,11 @@ function home() {
   const week = new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7)
   const month = new Date(now.getFullYear(),now.getMonth(),1)
   const records = sorted(state.records).filter(item => new Date(item.date)<=now)
-  const days = new Set(records.filter(item => item.type!=='weight' && new Date(item.date)>=week)
+  const days = new Set(records.filter(item => ['force','apnea'].includes(item.type) && new Date(item.date)>=week)
     .map(item => local(item.date).slice(0,10)))
-  const total = type => records.filter(item => item.type===type && new Date(item.date)>=month)
-    .reduce((sum,item) => sum+item.distance,0)
   return title('Meu desempenho',dayFmt.format(now))+`<div class="grid">
     ${card('Peso corporal',valueLabel(records.find(item => item.type==='weight')?.weight,'kg'))}
-    ${card('Dias de treino nesta semana',days.size)}${card('Corrida no mês',valueLabel(total('run'),'km'))}
-    ${card('Natação no mês',valueLabel(total('swim'),'m'))}</div>
+    ${card('Dias de treino nesta semana',days.size)}${card('Sessões de apneia no mês',records.filter(item=>item.type==='apnea'&&new Date(item.date)>=month).length)}</div>
     <h2>Iniciar treinamento</h2>${tiles}${bodyweightTile}<h2>Minhas metas</h2>${goalCards()}`
 }
 
@@ -152,13 +148,124 @@ function setRow(set={}) {
 
 function apneaFields(category,record) {
   const previous = record?.category===category ? record : undefined
-  return staticApnea(category) ? durationFields(previous?.seconds) :
-    field('distance','Distância (m)',previous?.distance,positive)
+  const attempts=previous?.attempts?.length?previous.attempts:[{
+    value:staticApnea(category)?previous?.seconds:previous?.distance,restSeconds:previous?0:60
+  }]
+  return `${category==='dry'?`<section class="panel"><h2>Cronômetro de apneia seca</h2>
+      <p class="muted">Defina a duração e o descanso para esta sessão. O cronômetro não aumenta os tempos automaticamente.</p>
+      <div class="fields">${field('timerRounds','Séries','','min="1" max="100" step="1"')}
+      ${field('timerTarget','Duração alvo por tentativa (segundos)','','min="1" max="3600" step="1"')}
+      ${field('timerRest','Descanso entre tentativas (segundos)','','min="0" max="3600" step="1"')}</div>
+      <div class="actions">${action('start-apnea-timer','Iniciar cronômetro')}</div><div id="apnea-timer-status"></div></section>`:''}
+    <p class="muted">Registre cada tentativa da sessão. O melhor tempo ou distância será o recorde da sessão.</p>
+    <div id="apnea-sets">${attempts.map((attempt,index)=>apneaSet(category,attempt,index)).join('')}</div>
+    <div class="actions">${action('add-apnea-set','Adicionar série')}</div>`
+}
+
+function apneaSet(category,attempt={},index=0) {
+  const staticMode=staticApnea(category)
+  return `<fieldset class="set apnea-set"><legend>Série ${index+1}</legend>
+    ${staticMode?durationFields(attempt.value).replaceAll('name="minutes"','name="attemptMinutes"').replaceAll('name="seconds"','name="attemptSeconds"'):
+      field('attemptDistance','Distância (m)',attempt.value,positive)}
+    ${field('restSeconds','Descanso após a série (segundos)',attempt.restSeconds??60,'min="0" step="1" required')}
+    ${action('remove-apnea-set','Remover série')}</fieldset>`
 }
 
 function apneaCards() {
   return `<h2>Recordes pessoais</h2><div class="grid">${Object.entries(apnea).map(([key,label]) =>
     card(label,valueLabel(maxPoint(points(state,`apnea:${key}`)),staticApnea(key)?'s':'m'))).join('')}</div>`
+}
+
+function numberApneaSets() {
+  const sets=[...screen.querySelectorAll('.apnea-set')]
+  sets.forEach((row,index)=>{
+    row.querySelector('legend').textContent=`Série ${index+1}`
+    row.querySelector('[data-action="remove-apnea-set"]').disabled=sets.length===1
+  })
+}
+
+function stopApneaTimer() {
+  clearInterval(apneaTimerInterval)
+  apneaTimerInterval=null
+  apneaTimer=null
+  void apneaWakeLock?.release().catch(()=>{})
+  apneaWakeLock=null
+}
+
+function apneaTimerStatus() {
+  const target=screen.querySelector('#apnea-timer-status')
+  if(!target || !apneaTimer) return
+  const phase=apneaTimer.phase
+  const labels={prepare:'Prepare-se: apneia em',hold:'Apneia · tempo restante',rest:'Descanso · tempo restante',done:'Sessão cronometrada concluída'}
+  const remaining=phase==='done'?0:Math.max(0,Math.ceil((apneaTimer.endAt-Date.now())/1000))
+  target.innerHTML=`<article class="panel"><strong class="metric">${labels[phase]} ${phase==='done'?'':clock(remaining)}</strong>
+    ${phase==='done'?'':`<p>Série ${apneaTimer.round} de ${apneaTimer.rounds}</p>`}
+    <div class="actions">${phase==='hold'?action('stop-apnea-attempt','Encerrar tentativa'):''}
+    ${phase==='done'?'':action('cancel-apnea-timer','Cancelar cronômetro')}</div></article>`
+}
+
+function setTimedAttempt(index,seconds) {
+  const row=screen.querySelectorAll('.apnea-set')[index]
+  if(!row) return
+  row.querySelector('[name="attemptMinutes"]').value=Math.floor(seconds/60)
+  row.querySelector('[name="attemptSeconds"]').value=seconds%60
+  row.querySelector('[name="restSeconds"]').value=apneaTimer.rest
+}
+
+function startApneaPhase(phase,duration) {
+  apneaTimer.phase=phase
+  apneaTimer.phaseStarted=Date.now()
+  apneaTimer.endAt=Date.now()+duration*1000
+  apneaTimerStatus()
+}
+
+function advanceApneaTimer() {
+  if(!apneaTimer || Date.now()<apneaTimer.endAt) { apneaTimerStatus(); return }
+  if(apneaTimer.phase==='prepare') {
+    startApneaPhase('hold',apneaTimer.target)
+  } else if(apneaTimer.phase==='hold') {
+    setTimedAttempt(apneaTimer.round-1,apneaTimer.target)
+    if(apneaTimer.rest>0) startApneaPhase('rest',apneaTimer.rest)
+    else nextTimedAttempt()
+  } else if(apneaTimer.phase==='rest') nextTimedAttempt()
+}
+
+function nextTimedAttempt() {
+  if(apneaTimer.round>=apneaTimer.rounds) {
+    apneaTimer.phase='done'
+    apneaTimerStatus()
+    clearInterval(apneaTimerInterval)
+    apneaTimerInterval=null
+    return
+  }
+  apneaTimer.round++
+  startApneaPhase('prepare',10)
+}
+
+function beginApneaTimer() {
+  const roundsField=screen.querySelector('[name="timerRounds"]')
+  const targetField=screen.querySelector('[name="timerTarget"]')
+  const restField=screen.querySelector('[name="timerRest"]')
+  const rounds=Number(roundsField?.value)
+  const target=Number(targetField?.value)
+  const rest=Number(restField?.value)
+  if(!Number.isSafeInteger(rounds)||rounds<1||rounds>100||!Number.isSafeInteger(target)||target<1||target>3600||
+    !restField?.value.trim()||!Number.isSafeInteger(rest)||rest<0||rest>3600) {
+    say('Informe séries, duração alvo e descanso em segundos.')
+    return
+  }
+  const category=screen.querySelector('[name="category"]').value
+  if(category!=='dry') { say('O cronômetro está disponível somente para apneia estática seca.'); return }
+  clearInterval(apneaTimerInterval)
+  screen.querySelector('#apnea-sets').innerHTML=Array.from({length:rounds},(_,index)=>apneaSet(category,{restSeconds:rest},index)).join('')
+  numberApneaSets()
+  apneaTimer={rounds,target,rest,round:1,phase:'prepare',phaseStarted:Date.now(),endAt:Date.now()+10_000}
+  if(navigator.wakeLock?.request) void navigator.wakeLock.request('screen').then(lock=>{
+    if(apneaTimer) apneaWakeLock=lock
+    else void lock.release()
+  }).catch(()=>{})
+  apneaTimerStatus()
+  apneaTimerInterval=setInterval(advanceApneaTimer,250)
 }
 
 function available() {
@@ -235,7 +342,7 @@ function training() {
     <details ${editing?'open':''}><summary>Data e observações</summary>
     ${field('date','Data e horário',local(editing?.date ?? forceRecord?.date ?? Date.now()),'required','datetime-local')}
     <label>Observações (opcional)<textarea name="notes" rows="2">${esc(editing?.notes ?? forceRecord?.notes)}</textarea></label></details>
-    <div class="actions">${saveButton(activity==='force' && !editing ? 'Salvar série' : 'Salvar registro')}
+    <div class="actions">${saveButton(activity==='force' && !editing ? 'Salvar série' : activity==='apnea'&&!editing ? 'Concluir treino' : 'Salvar registro')}
     ${forceRecord ? action('back-force','Concluir exercício') : ''}</div></form>
     ${activity==='force'?'<button data-view="Fichas">Fichas de treino</button>':''}`
 }
@@ -264,7 +371,13 @@ function reference() {
 function summary(item) {
   if (item.type==='force') return item.sets.map(set =>
     setText(set)+(set.effort==null?'':` (RPE ${fmt(set.effort)})`)).join(' · ')+` · Volume ${fmt(volume(item))} kg`
-  if (item.type==='apnea') return item.seconds ? clock(item.seconds) : valueLabel(item.distance,'m')
+  if (item.type==='apnea') {
+    const best=item.seconds ? clock(item.seconds) : valueLabel(item.distance,'m')
+    const attempts=item.attempts??[{value:item.seconds??item.distance,restSeconds:null}]
+    const rests=[...new Set(attempts.map(attempt=>attempt.restSeconds).filter(value=>value!=null))]
+    return `${attempts.length} ${attempts.length===1?'série':'séries'} · melhor ${best}`+
+      (rests.length?` · descanso ${rests.map(value=>clock(value)).join(', ')}`:'')
+  }
   if (item.type==='weight') return valueLabel(item.weight,'kg')
   const running = item.type==='run'
   return `${valueLabel(item.distance,running?'km':'m')} · ${clock(item.seconds)} ·
@@ -356,25 +469,32 @@ function weeklyForceHistory() {
 
 function history() {
   const start=periodStart(historyPeriod)
-  const records = sorted(state.records.filter(item => (!filter || item.type===filter) && new Date(item.date)>=start))
-  return title('Histórico')+select('filter','Modalidade',[['','Todas'],...Object.entries(types)],filter)+
+  const shownTypes=['force','apnea','weight']
+  const records = sorted(state.records.filter(item => shownTypes.includes(item.type) && (!filter || item.type===filter) && new Date(item.date)>=start))
+  return title('Histórico')+select('filter','Modalidade',[['','Todas'],['force','Treino de força'],['apnea','Apneia'],['weight','Peso corporal']],filter)+
     select('historyPeriod','Período',periodChoices,historyPeriod)+
     (!filter || filter==='force'?weeklyForceHistory():'')+
     '<details class="panel history-records"><summary>Sessões registradas · '+records.length+'</summary>'+
     (records.map(item => {
-      const earlier=item.type==='force'?state.records.filter(entry=>entry.type==='force'&&entry.exercise===item.exercise&&entry.date<item.date):[]
+      const earlier=item.type==='force'?state.records.filter(entry=>entry.type==='force'&&entry.exercise===item.exercise&&entry.date<item.date):
+        item.type==='apnea'?state.records.filter(entry=>entry.type==='apnea'&&entry.category===item.category&&entry.date<item.date):[]
       const previous=earlier.length?sorted(earlier)[0]:null
-      const priorBest=Math.max(0,...earlier.flatMap(entry=>entry.sets.map(set=>set.load)))
-      const currentBest=item.type==='force'?Math.max(...item.sets.map(set=>set.load)):0
-      const badge=item.type==='force'&&currentBest>priorBest
-      const delta=previous?currentBest-Math.max(...previous.sets.map(set=>set.load)):null
-      const volumeDelta=previous?volume(item)-volume(previous):null
+      const priorBest=item.type==='force'?Math.max(0,...earlier.flatMap(entry=>entry.sets.map(set=>set.load))):
+        item.type==='apnea'?Math.max(0,...earlier.map(entry=>entry.seconds??entry.distance??0)):0
+      const currentBest=item.type==='force'?Math.max(...item.sets.map(set=>set.load)):
+        item.type==='apnea'?(item.seconds??item.distance??0):0
+      const badge=(item.type==='force'||item.type==='apnea')&&currentBest>priorBest
+      const previousBest=previous?(item.type==='force'?Math.max(...previous.sets.map(set=>set.load)):
+        item.type==='apnea'?(previous.seconds??previous.distance??0):0):null
+      const delta=previous?currentBest-previousBest:null
+      const volumeDelta=previous&&item.type==='force'?volume(item)-volume(previous):null
       return '<article class="panel">'+
       '<div class="split"><h2>'+esc(recordName(item))+'</h2><small>'+dateFmt.format(new Date(item.date))+'</small></div>'+
-      (badge?'<span class="badge">Recorde pessoal de carga</span>':'')+
+      (badge?'<span class="badge">'+(item.type==='apnea'?'Recorde pessoal da sessão':'Recorde pessoal de carga')+'</span>':'')+
       '<p>'+esc(summary(item))+'</p>'+
-      (previous?'<small>Sessão anterior · carga '+(delta>=0?'+':'')+fmt(delta)+' kg · volume '+
-        (volumeDelta>=0?'+':'')+fmt(volumeDelta)+' kg</small>':'')+
+      (previous&&item.type==='force'?'<small>Sessão anterior · carga '+(delta>=0?'+':'')+fmt(delta)+' kg · volume '+
+        (volumeDelta>=0?'+':'')+fmt(volumeDelta)+' kg</small>':previous&&item.type==='apnea'?'<small>Sessão anterior · '+
+        (delta>=0?'+':'')+valueLabel(Math.abs(delta),staticApnea(item.category)?'s':'m')+'</small>':'')+
       (item.type==='force'?'<small>'+esc(item.category)+' · '+esc(movementFor(item))+' · '+esc(musclesFor(item).join(', '))+'</small>':'')+
       (item.notes?'<p class="muted note">'+esc(item.notes)+'</p>':'')+
       '<div class="actions">'+action('edit','Editar',item.id)+action('delete-record','Excluir',item.id)+'</div>'+
@@ -416,8 +536,6 @@ function metricSections() {
   return [
     ['Street Lifting',forceStyle('Street Lifting')],
     ['Força · histórico combinado',combined],
-    ['Corrida',all.filter(([key])=>key==='run')],
-    ['Natação',all.filter(([key])=>key==='swim')],
     ['Peso corporal',all.filter(([key])=>key==='weight')],
     ['Apneia · estática',all.filter(([key])=>key==='apnea:dry'||key==='apnea:water')],
     ['Apneia · dinâmica',all.filter(([key])=>key==='apnea:fins'||key==='apnea:nofins')]
@@ -484,7 +602,8 @@ function goalTarget(key) {
 }
 
 function goals() {
-  return title('Metas')+'<section class="panel"><h2>Metas por modalidade</h2><p class="muted">As metas ficam agrupadas pela atividade escolhida.</p></section>'+goalCards(true)+'<form class="panel" id="goal"><h2>Nova meta</h2>'+nameField('Nome')+metricPicker('goalMetric','Modalidade e indicador','run')+'<div id="goal-target">'+goalTarget('run')+'</div>'+saveButton('Salvar meta')+'</form>'
+  const defaultMetric=metricSections().flatMap(([,items])=>items)[0]?.[0]??'apnea:dry'
+  return title('Metas')+'<section class="panel"><h2>Metas por modalidade</h2><p class="muted">As metas ficam agrupadas pela atividade escolhida.</p></section>'+goalCards(true)+'<form class="panel" id="goal"><h2>Nova meta</h2>'+nameField('Nome')+metricPicker('goalMetric','Modalidade e indicador',defaultMetric)+'<div id="goal-target">'+goalTarget(defaultMetric)+'</div>'+saveButton('Salvar meta')+'</form>'
 }
 
 function routines() {
@@ -619,6 +738,7 @@ function render(focus=false) {
     numberSets()
     reference()
   }
+  if (view==='Registro' && activity==='apnea') numberApneaSets()
   if(view==='Histórico') screen.querySelectorAll('[data-action="history-by"]').forEach(button=>{
     button.setAttribute('aria-pressed',String(button.dataset.key===historyBy))
   })
@@ -629,6 +749,7 @@ function render(focus=false) {
 }
 
 function go(next) {
+  if(apneaTimer && next!=='Registro') stopApneaTimer()
   view = next
   render(true)
 }
@@ -776,6 +897,34 @@ document.addEventListener('click',event => {
       numberSets()
       screen.querySelector('.set:last-child input').focus()
       break
+    case 'add-apnea-set': {
+      const category=screen.querySelector('[name="category"]').value
+      const count=screen.querySelectorAll('.apnea-set').length
+      screen.querySelector('#apnea-sets').insertAdjacentHTML('beforeend',apneaSet(category,{},count))
+      numberApneaSets()
+      screen.querySelector('.apnea-set:last-child input').focus()
+      break
+    }
+    case 'remove-apnea-set':
+      button.closest('.apnea-set').remove()
+      numberApneaSets()
+      screen.querySelector('[data-action="add-apnea-set"]').focus()
+      break
+    case 'start-apnea-timer':
+      beginApneaTimer()
+      break
+    case 'stop-apnea-attempt': {
+      if(!apneaTimer || apneaTimer.phase!=='hold') break
+      const elapsed=Math.max(1,Math.floor((Date.now()-apneaTimer.phaseStarted)/1000))
+      setTimedAttempt(apneaTimer.round-1,elapsed)
+      if(apneaTimer.rest>0) startApneaPhase('rest',apneaTimer.rest)
+      else nextTimedAttempt()
+      break
+    }
+    case 'cancel-apnea-timer':
+      stopApneaTimer()
+      screen.querySelector('#apnea-timer-status').innerHTML='<p class="muted">Cronômetro cancelado.</p>'
+      break
     case 'remove-set':
       button.closest('.set').remove()
       numberSets()
@@ -825,7 +974,11 @@ document.addEventListener('change',async event => {
       if (view==='Registro') reference()
       break
     case 'category':
-      if (activity==='apnea') screen.querySelector('#apnea-fields').innerHTML = apneaFields(control.value,editing)
+      if (activity==='apnea') {
+        stopApneaTimer()
+        screen.querySelector('#apnea-fields').innerHTML = apneaFields(control.value,editing)
+        numberApneaSets()
+      }
       break
     case 'routine': {
       routine = control.value
@@ -940,8 +1093,23 @@ function submitTraining(data) {
     }
   } else if (activity==='weight') {
     record.weight = Number(data.get('weight'))
+  } else if (activity==='apnea') {
+    if(apneaTimer && apneaTimer.phase!=='done') { say('Conclua ou cancele o cronômetro antes de salvar.'); return }
+    record.category=data.get('category')
+    const rests=data.getAll('restSeconds').map(Number)
+    const attempts=staticApnea(record.category)?data.getAll('attemptMinutes').map((minutes,index)=>
+      ({value:Number(minutes)*60+Number(data.getAll('attemptSeconds')[index]),restSeconds:rests[index]})):
+      data.getAll('attemptDistance').map((distance,index)=>({value:Number(distance),restSeconds:rests[index]}))
+    if(!attempts.length || attempts.some(attempt=>!Number.isFinite(attempt.value)||attempt.value<=0||
+      !Number.isSafeInteger(attempt.restSeconds)||attempt.restSeconds<0)) {
+      say('Confira as tentativas e os descansos informados.')
+      return
+    }
+    record.attempts=attempts
+    const best=Math.max(...attempts.map(attempt=>attempt.value))
+    if(staticApnea(record.category)) record.seconds=best
+    else record.distance=best
   } else {
-    if (activity==='apnea') record.category = data.get('category')
     if (data.has('distance')) record.distance = Number(data.get('distance'))
     if (data.has('minutes')) record.seconds = getSeconds(data)
     if (data.has('effort')) record.effort = optional(data.get('effort'))
@@ -953,7 +1121,7 @@ function submitTraining(data) {
   void update(draft => {
     draft.records = draft.records.filter(item => item.id!==record.id)
     draft.records.push(record)
-  },'Registro salvo.',editing?'Histórico':'Registro')
+  },'Registro salvo.',editing?'Histórico':'Registro',activity==='apnea'?stopApneaTimer:undefined)
 }
 
 document.addEventListener('submit',event => {
