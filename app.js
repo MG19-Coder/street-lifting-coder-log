@@ -87,6 +87,15 @@ function addedOneRm(exercise) {
     .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0)
   return estimate||null
 }
+function exerciseOneRm(exercise) {
+  if (!exercise) return null
+  if (usesBodyweight(exercise)) return addedOneRm(exercise)
+  if (Number.isFinite(exercise.oneRm) && exercise.oneRm>0) return exercise.oneRm
+  const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
+    .flatMap(item=>item.sets).filter(set=>set.reps<=10)
+    .reduce((best,set)=>Math.max(best,set.load*(1+set.reps/30)),0)
+  return estimate||null
+}
 const periodChoices = [['all','Todo o período'],['week','Últimas 4 semanas'],
   ['cycle','Último ciclo · 4 semanas'],['cycles','3 ciclos · 12 semanas'],
   ['month3','Últimos 3 meses'],['month6','Últimos 6 meses']]
@@ -183,17 +192,19 @@ function training() {
     const exercises = available()
     const currentExercise=state.exercises.find(item=>item.id===(editing?.exercise??lastExercise))
     const bodyweight=bodyweightNow()
-    const oneRm=usesBodyweight(currentExercise)?addedOneRm(currentExercise):null
+    const oneRm=exerciseOneRm(currentExercise)
     const percent=Number(String(prescription?.percent??'').replace(',','.').replace('%',''))
-    const beltSuggestion=oneRm&&bodyweight&&percent>0?Math.max(0,(bodyweight+oneRm)*percent/100-bodyweight):null
+    const loadSuggestion=oneRm&&percent>0?usesBodyweight(currentExercise)?
+      Math.max(0,(bodyweight+oneRm)*percent/100-bodyweight):oneRm*percent/100:null
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
       ${prescription?`<article class="panel"><h2>Prescrição · Semana ${planWeek} · Dia ${prescription.day}</h2>
       <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
-      ${usesBodyweight(currentExercise)?`<div class="fields">
-        ${field('bodyweightInput','Seu peso (kg)',bodyweight??'','min="1" step="0.1"')}
-        ${field('oneRmInput','1RM no cinto (kg)',oneRm??'','min="0" step="0.1"')}
-        </div><p id="load-estimate" class="metric" data-percent="${percent}">Total no 1RM: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · No cinto: ${valueLabel(beltSuggestion,'kg')}</p>
-        ${action('save-load-reference','Salvar peso e 1RM')}`:''}
+      ${currentExercise?`<div class="fields">
+        ${usesBodyweight(currentExercise)?field('bodyweightInput','Seu peso (kg)',bodyweight??'','min="1" step="0.1"'):''}
+        ${field('oneRmInput',usesBodyweight(currentExercise)?'1RM no cinto (kg)':'1RM do exercício (kg)',oneRm??'','min="0" step="0.1"')}
+        </div><p id="load-estimate" class="metric" data-percent="${percent}" data-bodyweight="${usesBodyweight(currentExercise)}">
+        ${usesBodyweight(currentExercise)?`1RM total: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · No cinto: ${valueLabel(loadSuggestion,'kg')}`:`1RM: ${valueLabel(oneRm,'kg')} · Carga sugerida: ${valueLabel(loadSuggestion,'kg')}`}</p>
+        ${action('save-load-reference','Salvar referência')}`:''}
       <small>A prescrição é uma referência. Registre abaixo o resultado realizado.</small></article>`:''}
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
       ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
@@ -475,7 +486,7 @@ function exerciseForm(item) {
   const selectedMuscles = item?.muscles ?? defaultMuscles(item?.name,group)
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
-    (usesBodyweight(item)?field('oneRm','1RM da carga adicional (kg)',item.oneRm??'','min="0.01" step="0.01"'):'')+
+    field('oneRm',usesBodyweight(item)?'1RM da carga adicional (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="0.01" step="0.01"')+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
     saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
     (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
@@ -596,9 +607,10 @@ function go(next) {
   render(true)
 }
 
-async function update(fn,message,next=view,afterSave) {
+async function update(fn,message,next=view,afterSave,preservePosition=false) {
   if (busy) return
   busy = true
+  const scrollPosition=window.scrollY
   try {
     state = await save(current => {
       const draft = current ?? initial()
@@ -607,7 +619,12 @@ async function update(fn,message,next=view,afterSave) {
       return draft
     })
     afterSave?.()
-    go(next)
+    if (preservePosition) {
+      view=next
+      render()
+      screen.querySelector('#training [name="load"]')?.focus({preventScroll:true})
+      requestAnimationFrame(()=>window.scrollTo(0,scrollPosition))
+    } else go(next)
     say(message)
     if (syncConfig?.token) scheduleSync()
   } catch (error) {
@@ -680,18 +697,21 @@ document.addEventListener('click',event => {
     }
     case 'save-load-reference': {
       const exercise=state.exercises.find(item=>item.id===lastExercise)
-      const weight=Number(screen.querySelector('[name="bodyweightInput"]').value)
+      const weightField=screen.querySelector('[name="bodyweightInput"]')
+      const weight=Number(weightField?.value)
       const oneRm=Number(screen.querySelector('[name="oneRmInput"]').value)
-      if (!exercise || !(weight>0) || !(oneRm>=0)) {
-        say('Informe seu peso corporal e o 1RM da carga no cinto.')
+      if (!exercise || !(oneRm>0) || (weightField && !(weight>0))) {
+        say(weightField?'Informe seu peso corporal e o 1RM da carga no cinto.':'Informe o 1RM do exercício.')
         break
       }
       void update(draft=>{
-        draft.records=draft.records.filter(item=>!(item.type==='weight'&&
-          new Date(item.date).toDateString()===new Date().toDateString()))
-        draft.records.push({id:id(),type:'weight',weight,date:new Date().toISOString(),notes:'Peso informado na prescrição'})
+        if(weightField){
+          draft.records=draft.records.filter(item=>!(item.type==='weight'&&
+            new Date(item.date).toDateString()===new Date().toDateString()))
+          draft.records.push({id:id(),type:'weight',weight,date:new Date().toISOString(),notes:'Peso informado na prescrição'})
+        }
         draft.exercises.find(item=>item.id===exercise.id).oneRm=oneRm
-      },'Peso e 1RM salvos.','Registro')
+      },'Referência salva.','Registro')
       break
     }
     case 'back-force':
@@ -830,11 +850,14 @@ document.addEventListener('input',event=>{
   if (event.target.name==='bodyweightInput'||event.target.name==='oneRmInput') {
     const weight=Number(screen.querySelector('[name="bodyweightInput"]')?.value)
     const oneRm=Number(screen.querySelector('[name="oneRmInput"]')?.value)
-    const percent=Number(screen.querySelector('#load-estimate')?.dataset.percent)
-    const total=weight+oneRm
-    const target=total*percent/100
     const label=screen.querySelector('#load-estimate')
-    if(label) label.textContent=`Total no 1RM: ${valueLabel(total,'kg')} · Alvo total: ${valueLabel(target,'kg')} · No cinto: ${valueLabel(Math.max(0,target-weight),'kg')}`
+    const percent=Number(label?.dataset.percent)
+    const bodyweightExercise=label?.dataset.bodyweight==='true'
+    const total=bodyweightExercise?weight+oneRm:oneRm
+    const target=total*percent/100
+    if(label) label.textContent=bodyweightExercise?
+      `1RM total: ${valueLabel(total||null,'kg')} · Alvo total: ${valueLabel(target||null,'kg')} · No cinto: ${valueLabel(Math.max(0,target-weight)||null,'kg')}`:
+      `1RM: ${valueLabel(oneRm||null,'kg')} · Carga sugerida: ${valueLabel(target||null,'kg')}`
   }
   if(view==='Registro'&&activity==='force'&&event.target.closest('.set')) reference()
 })
@@ -873,7 +896,7 @@ function submitTraining(data) {
       },'Série salva. Confira os valores da próxima série.','Registro',() => {
         forceRecord = record
         lastSet = nextSet
-      })
+      },true)
       return
     }
   } else if (activity==='weight') {
