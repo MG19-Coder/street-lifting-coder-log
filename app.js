@@ -232,7 +232,6 @@ function reference() {
     load:Number(row.querySelector('[name="load"]').value),
     reps:Number(row.querySelector('[name="reps"]').value),
     effort:row.querySelector('[name="effort"]').value,
-    scale:row.querySelector('[name="scale"]').value,
     holdSeconds:row.querySelector('[name="holdSeconds"]').value
   }))
   const list=sets=>'<ul class="comparison-list">'+sets.map((set,index)=>
