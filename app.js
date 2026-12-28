@@ -90,7 +90,7 @@ function addedOneRm(exercise) {
   const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
     .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0)
-  return estimate||null
+  return estimate?Math.round(estimate):null
 }
 function exerciseOneRm(exercise) {
   if (!exercise) return null
@@ -99,7 +99,7 @@ function exerciseOneRm(exercise) {
   const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
     .reduce((best,set)=>Math.max(best,set.load*(1+set.reps/30)),0)
-  return estimate||null
+  return estimate?Math.round(estimate):null
 }
 const periodChoices = [['all','Todo o período'],['week','Últimas 4 semanas'],
   ['cycle','Último ciclo · 4 semanas'],['cycles','3 ciclos · 12 semanas'],
@@ -206,7 +206,7 @@ function training() {
       <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
       ${currentExercise?`<div class="fields">
         ${usesBodyweight(currentExercise)?field('bodyweightInput','Seu peso (kg)',bodyweight??'','min="1" step="0.1"'):''}
-        ${field('oneRmInput',usesBodyweight(currentExercise)?'1RM da carga externa (kg)':'1RM do exercício (kg)',oneRm??'','min="0" step="0.1"')}
+        ${field('oneRmInput',usesBodyweight(currentExercise)?'1RM da carga externa (kg)':'1RM do exercício (kg)',oneRm??'','min="0" step="1"')}
         </div><p id="load-estimate" class="metric" data-percent="${percent}" data-bodyweight="${usesBodyweight(currentExercise)}">
         ${usesBodyweight(currentExercise)?`Peso corporal + carga externa · 1RM total: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · ${externalLoadLabel(currentExercise).replace(' (kg)','')}: ${valueLabel(loadSuggestion,'kg')}`:`1RM: ${valueLabel(oneRm,'kg')} · Carga sugerida: ${valueLabel(loadSuggestion,'kg')}`}</p>
         ${action('save-load-reference','Salvar referência')}`:''}
@@ -492,7 +492,7 @@ function exerciseForm(item) {
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
     '<label class="check-label"><input type="checkbox" name="includeBodyweight"'+(usesBodyweight(item)?' checked':'')+'> Somar meu peso corporal ao total deste exercício</label>'+
-    field('oneRm',usesBodyweight(item)?'1RM da carga externa (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="0.01" step="0.01"')+
+    field('oneRm',usesBodyweight(item)?'1RM da carga externa (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="1" step="1"')+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
     saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
     (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
