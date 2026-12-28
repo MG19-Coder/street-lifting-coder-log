@@ -53,7 +53,8 @@ export function valid(state) {
           !Number.isFinite(Date.parse(item.date)) || new Date(item.date).toISOString() !== item.date) return false
       if (item.type === 'force') return exercise(item.exercise) && styles.includes(item.category) &&
         Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every(set => set && num(set.load,0) &&
-          time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale))
+          time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale) &&
+          (set.isometric === undefined || Number.isSafeInteger(set.isometric) && set.isometric >= 0))
       if (item.type === 'weight') return num(item.weight,.01)
       if (item.type === 'apnea') return Object.hasOwn(apnea,item.category) && (staticApnea(item.category) ?
         time(item.seconds) && item.distance === undefined : num(item.distance,.01) && item.seconds === undefined)

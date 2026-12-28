@@ -47,6 +47,8 @@ let forceRecord = null
 let lastSet = null
 const forceGroups = ['Push', 'Pull', 'Legs', 'Core']
 let filter = ''
+let historyPeriod = 'all'
+let evolutionPeriod = 'all'
 let metric = 'apnea:dry'
 let busy = false
 let syncConfig, syncTimer
@@ -64,6 +66,19 @@ const recordName = item => item.type==='force' ? exerciseName(item.exercise) :
 const maxPoint = entries => entries.length ? Math.max(...entries.map(point => point.value)) : null
 const metricInfo = key => metrics(state).find(([option]) => option===key)
 const setText = set => `${fmt(set.load)} kg × ${set.reps}`
+const periodChoices = [
+  ['all','Todo o período'],['week','Últimas 4 semanas'],['cycle','Último ciclo · 4 semanas'],
+  ['cycles','3 ciclos · 12 semanas'],['month3','Últimos 3 meses'],['month6','Últimos 6 meses']
+]
+function periodStart(period) {
+  const date = new Date()
+  if (period==='week' || period==='cycle') date.setDate(date.getDate()-28)
+  else if (period==='cycles') date.setDate(date.getDate()-84)
+  else if (period==='month3') date.setMonth(date.getMonth()-3)
+  else if (period==='month6') date.setMonth(date.getMonth()-6)
+  else return new Date(0)
+  return date
+}
 
 function durationFields(seconds) {
   return `<div class="fields">
@@ -96,7 +111,8 @@ function setRow(set={}) {
     ${field('load','Carga (kg)',set.load ?? 0,'min="0" step="0.01" required')}
     ${field('reps','Repetições',set.reps,'min="1" step="1" required')}
     ${select('scale','Escala',pairs(['RPE','RIR']),set.scale)}
-    ${effortField('effort','Esforço (opcional)',set.effort)}</div>
+    ${effortField('effort','Esforço (opcional)',set.effort)}
+    ${field('isometric','Isometria (s)',set.isometric ?? '', 'min="0" step="1"')}</div>
     ${action('remove-set','Remover série')}</fieldset>`
 }
 
@@ -166,16 +182,30 @@ function reference() {
   const key = screen.querySelector('[name="exercise"]').value
   const records = sorted(state.records.filter(item => item.type==='force' && item.exercise===key &&
     item.id!==editing?.id && item.id!==forceRecord?.id))
+  const previous = records[0]
   const best = records.flatMap(item => item.sets).reduce((best,set) =>
     !best || set.load>best.load || set.load===best.load && set.reps>best.reps ? set : best,null)
-  screen.querySelector('#reference').innerHTML = records.length ? `<div class="grid">
-    ${card('Último treino',records[0].sets.map(setText).join(' · '))}${card('Recorde pessoal',setText(best))}</div>` :
+  const current = [...screen.querySelectorAll('.set')].map(row => ({
+    load:Number(row.querySelector('[name="load"]').value),
+    reps:Number(row.querySelector('[name="reps"]').value),
+    effort:row.querySelector('[name="effort"]').value,
+    scale:row.querySelector('[name="scale"]').value,
+    isometric:row.querySelector('[name="isometric"]').value
+  }))
+  const compare = sets => `<ul class="comparison-list">${sets.map((set,index) =>
+    `<li>Série ${index+1} · ${setText(set)} · ${set.effort===''||set.effort==null?'—':esc(set.scale)+' '+esc(set.effort)}
+    · Isometria ${set.isometric ? esc(set.isometric)+' s' : '—'}</li>`).join('') || '<li>Adicione uma série para comparar.</li>'}</ul>`
+  screen.querySelector('#reference').innerHTML = records.length ? `<div class="compare-grid">
+    <article class="panel"><h2>Última sessão</h2><small>${dateFmt.format(new Date(previous.date))}</small>${compare(previous.sets)}</article>
+    <article class="panel"><h2>Registro atual</h2>${compare(current)}</article></div>
+    <p class="muted">Recorde de carga ${setText(best)}</p>` :
     key ? '<p class="muted">Primeiro registro deste exercício.</p>' : ''
 }
 
 function summary(item) {
   if (item.type==='force') return item.sets.map(set =>
-    setText(set)+(set.effort==null?'':` (${set.scale} ${fmt(set.effort)})`)).join(' · ')+` · Volume ${fmt(volume(item))} kg`
+    setText(set)+(set.effort==null?'':` (${set.scale} ${fmt(set.effort)})`)+
+      (set.isometric==null?'':` · ${set.isometric}s isométricos`)).join(' · ')+` · Volume ${fmt(volume(item))} kg`
   if (item.type==='apnea') return item.seconds ? clock(item.seconds) : valueLabel(item.distance,'m')
   if (item.type==='weight') return valueLabel(item.weight,'kg')
   const running = item.type==='run'
@@ -185,15 +215,29 @@ function summary(item) {
 }
 
 function history() {
-  const records = sorted(state.records.filter(item => !filter || item.type===filter))
+  const start = periodStart(historyPeriod)
+  const records = sorted(state.records.filter(item => (!filter || item.type===filter) && new Date(item.date)>=start))
   return title('Histórico')+select('filter','Modalidade',[['','Todas'],...Object.entries(types)],filter)+
-    (records.map(item => `<article class="panel">
+    select('historyPeriod','Período',periodChoices,historyPeriod)+
+    (records.map(item => {
+      const previous = item.type==='force' ? sorted(state.records.filter(entry =>
+        entry.type==='force' && entry.exercise===item.exercise && entry.date<item.date))[0] : null
+      const earlier = item.type==='force' ? state.records.filter(entry =>
+        entry.type==='force' && entry.exercise===item.exercise && entry.date<item.date) : []
+      const personalBest = item.type==='force' && item.sets.some(set =>
+        set.load>0 && set.load>=Math.max(0,...earlier.flatMap(entry=>entry.sets.map(previousSet=>previousSet.load))))
+      const difference = previous ? Math.max(...item.sets.map(set=>set.load))-Math.max(...previous.sets.map(set=>set.load)) : null
+      const volumeDifference = previous ? volume(item)-volume(previous) : null
+      return `<article class="panel">
       <div class="split"><h2>${esc(recordName(item))}</h2><small>${dateFmt.format(new Date(item.date))}</small></div>
+      ${personalBest?'<span class="badge">Recorde pessoal de carga</span>':''}
       <p>${esc(summary(item))}</p>
+      ${previous?`<small>Sessão anterior · carga ${difference>=0?'+':''}${fmt(difference)} kg · volume ${volumeDifference>=0?'+':''}${fmt(volumeDifference)} kg</small>`:''}
       ${item.type==='force'?`<small>${esc(item.category)}</small>`:''}
       ${item.notes?`<p class="muted note">${esc(item.notes)}</p>`:''}
       <div class="actions">${action('edit','Editar',item.id)}${action('delete-record','Excluir',item.id)}</div>
-    </article>`).join('') || '<p class="muted">Nenhum registro por aqui.</p>')
+    </article>`
+    }).join('') || '<p class="muted">Nenhum registro por aqui.</p>')
 }
 
 function chart(entries,unit) {
@@ -217,7 +261,19 @@ function forceStats() {
   const weekly = entries.filter(item => new Date(item.date)>=week)
   const monthly = entries.filter(item => new Date(item.date)>=month)
   const total = list => valueLabel(list.reduce((sum,item) => sum+volume(item),0),'kg')
+  const byExercise = [...new Set(weekly.map(item=>item.exercise))].map(key => {
+    const sessions=weekly.filter(item=>item.exercise===key)
+    return `<tr><th>${esc(exerciseName(key))}</th><td>${sessions.reduce((sum,item)=>sum+item.sets.length,0)}</td>
+      <td>${total(sessions)}</td></tr>`
+  }).join('')
+  const byMovement = styles.map(category => {
+    const sessions=weekly.filter(item=>item.category===category)
+    return card(category,`${sessions.reduce((sum,item)=>sum+item.sets.length,0)} séries · ${total(sessions)}`)
+  }).join('')
   return `<h2>Treino de força</h2><div class="grid">${card('Volume semanal',total(weekly))}${card('Volume mensal',total(monthly))}</div>
+    <h2>Resumo semanal por exercício</h2><div class="panel"><div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Séries</th><th>Volume</th></tr></thead>
+    <tbody>${byExercise||'<tr><td colspan="3">Nenhum exercício registrado nesta semana.</td></tr>'}</tbody></table></div></div>
+    <h2>Totais por modalidade</h2><div class="grid">${byMovement}</div>
     <h2>Séries por grupo nesta semana</h2><div class="grid">${groups.map(group => card(group,weekly
       .filter(item => state.exercises.find(exercise => exercise.id===item.exercise)?.group===group)
       .reduce((sum,item) => sum+item.sets.length,0))).join('')}</div>`
@@ -226,12 +282,15 @@ function forceStats() {
 function evolution() {
   if (!metricInfo(metric)) metric = 'apnea:dry'
   const [,label,unit] = metricInfo(metric)
-  const entries = points(state,metric)
+  const start = periodStart(evolutionPeriod)
+  const entries = points(state,metric).filter(item=>new Date(item.date)>=start)
   const [type,exercise] = metric.split(':')
-  const strength = type==='force' ? sorted(state.records.filter(item => item.exercise===exercise)) : []
+  const strength = type==='force' ? sorted(state.records.filter(item =>
+    item.type==='force' && item.exercise===exercise && new Date(item.date)>=start)) : []
   const estimate = strength.flatMap(item => item.sets).filter(set => set.load>0 && set.reps<=10)
     .reduce((best,set) => Math.max(best,set.reps===1?set.load:set.load*(1+set.reps/30)),0)
   return title('Evolução')+select('metric','Indicador',metrics(state),metric)+
+    select('evolutionPeriod','Período',periodChoices,evolutionPeriod)+
     `<section class="panel"><h2>${esc(label)}</h2><div class="grid">
     ${card('Último registro',valueLabel(entries.at(-1)?.value,unit))}
     ${card(type==='weight'?'Maior peso registrado':'Melhor registro',valueLabel(maxPoint(entries),unit))}
@@ -385,6 +444,9 @@ function render(focus=false) {
   document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view=== (['Registro','Fichas','Força'].includes(view)?'Treino':view)) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
+  })
+  document.querySelector('nav').childNodes.forEach(node => {
+    if (node.nodeType===Node.TEXT_NODE && node.textContent.trim()==='/n') node.remove()
   })
   if (view==='Registro' && activity==='force') {
     numberSets()
@@ -547,6 +609,16 @@ document.addEventListener('change',async event => {
       render()
       screen.querySelector('[name="filter"]').focus()
       break
+    case 'historyPeriod':
+      historyPeriod = control.value
+      render()
+      screen.querySelector('[name="historyPeriod"]').focus()
+      break
+    case 'evolutionPeriod':
+      evolutionPeriod = control.value
+      render()
+      screen.querySelector('[name="evolutionPeriod"]').focus()
+      break
     case 'goalMetric':
       screen.querySelector('#goal-target').innerHTML = goalTarget(control.value)
       break
@@ -570,6 +642,11 @@ document.addEventListener('change',async event => {
   }
 })
 
+document.addEventListener('input',event => {
+  if (view==='Registro' && activity==='force' &&
+      event.target.closest('.set') && screen.querySelector('#reference')) reference()
+})
+
 const getSeconds = data => Number(data.get('minutes'))*60+Number(data.get('seconds'))
 const optional = value => value===''?null:Number(value)
 const id = () => crypto.randomUUID()
@@ -586,8 +663,10 @@ function submitTraining(data) {
     record.category = data.get('category') ?? forceRecord?.category
     record.exercise = data.get('exercise')
     lastExercise = record.exercise
+    const isometric = data.getAll('isometric')
     record.sets = data.getAll('load').map((load,index) =>
-      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index]}))
+      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index],
+        isometric:isometric[index]===''?undefined:Number(isometric[index])}))
     if (!editing) {
       const [nextSet] = record.sets
       void update(draft => {
