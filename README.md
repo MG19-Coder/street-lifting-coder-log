@@ -22,7 +22,7 @@ O aplicativo usa HTML, CSS, JavaScript e IndexedDB. O service worker prepara o u
 
 ## Registros e backups
 
-- **Força** registra carga, repetições e RPE ou RIR opcional por série. O volume usa a carga informada, sem somar o peso corporal.
+- **Força** registra carga, repetições, RPE ou RIR e duração opcional da isometria por série. O volume usa a carga informada, sem somar o peso corporal.
 - **Apneia** mantém quatro recordes: estática seca e estática na água por tempo, dinâmica com e sem nadadeiras por distância. Os registros podem ser editados no Histórico e usados em gráficos e metas.
 - **Gerenciar dados** permite editar e desativar exercícios, exportar o conteúdo para JSON e restaurar um backup. A restauração substitui o conteúdo local após confirmação.
 
@@ -31,7 +31,11 @@ A base pertence ao navegador e ao endereço em que o aplicativo foi aberto. Expo
 
 ## Treino de força
 
-Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no exercício. Cada toque em **Salvar série** registra uma série no histórico e preenche a próxima com a última carga, repetições e RPE ou RIR. Ajuste os valores antes de salvar outra série. Use **Concluir exercício** para voltar aos exercícios da categoria. As fichas filtram os exercícios disponíveis nesses grupos.
+Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no exercício. Cada toque em **Salvar série** registra uma série no histórico e preenche a próxima com a última carga, repetições e RPE ou RIR. Ajuste os valores antes de salvar outra série. Use **Concluir exercício** para voltar aos exercícios da categoria. As fichas filtram os exercícios disponíveis nesses grupos. Os seletores mostram primeiro os exercícios usados ou criados mais recentemente.
+
+Em **Evolução**, os indicadores de força ficam separados em Street Lifting, musculação e calistenia; corrida, natação, peso corporal e apneia também aparecem em grupos próprios, incluindo apneia estática e dinâmica. **Metas** usa os mesmos grupos.
+
+No **Histórico**, as séries de força são agrupadas em semanas de segunda a domingo, numeradas desde a primeira semana registrada. Cada resumo mostra o total de séries, a divisão por movimento (Empurrada, Puxada, Pernas e Core), a divisão por musculatura e o detalhe por exercício. Em **Gerenciar dados**, configure uma ou mais musculaturas para cada exercício. Uma série entra no total de cada músculo selecionado, então os subtotais musculares se sobrepõem. As novas séries salvam uma cópia do grupo de movimento e das musculaturas; registros antigos usam a classificação atual do exercício.
 
 ## Sincronização privada
 
