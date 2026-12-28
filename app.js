@@ -76,7 +76,12 @@ const musclesFor = item => item.muscles ?? exerciseInfo(item)?.muscles ??
 const maxPoint = entries => entries.length ? Math.max(...entries.map(point => point.value)) : null
 const metricInfo = key => metrics(state).find(([option]) => option===key)
 const setText = set => `${fmt(set.load)} kg × ${set.reps}${set.holdSeconds == null ? '' : ` · Isometria ${set.holdSeconds} s`}`
-const usesBodyweight = exercise => /barra fixa|paralela com peso/i.test(exercise?.name ?? '')
+const defaultIncludesBodyweight = exercise => /barra fixa|paralela com peso|agachamento|afundo|flexão|flexao|levantamento terra/i.test(exercise?.name ?? '')
+const usesBodyweight = exercise => typeof exercise?.includeBodyweight==='boolean'?
+  exercise.includeBodyweight:defaultIncludesBodyweight(exercise)
+const externalLoadLabel = exercise => /barra fixa|paralela com peso/i.test(exercise?.name ?? '')?
+  'Carga adicional no cinto (kg)':/agachamento|levantamento terra/i.test(exercise?.name ?? '')?
+    'Carga na barra (kg)':/afundo/i.test(exercise?.name ?? '')?'Carga nos halteres (kg)':'Carga externa (kg)'
 const bodyweightNow = () => sorted(state.records.filter(item=>item.type==='weight'))[0]?.weight ?? null
 function addedOneRm(exercise) {
   if (Number.isFinite(exercise?.oneRm) && exercise.oneRm>0) return exercise.oneRm
@@ -201,9 +206,9 @@ function training() {
       <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
       ${currentExercise?`<div class="fields">
         ${usesBodyweight(currentExercise)?field('bodyweightInput','Seu peso (kg)',bodyweight??'','min="1" step="0.1"'):''}
-        ${field('oneRmInput',usesBodyweight(currentExercise)?'1RM no cinto (kg)':'1RM do exercício (kg)',oneRm??'','min="0" step="0.1"')}
+        ${field('oneRmInput',usesBodyweight(currentExercise)?'1RM da carga externa (kg)':'1RM do exercício (kg)',oneRm??'','min="0" step="0.1"')}
         </div><p id="load-estimate" class="metric" data-percent="${percent}" data-bodyweight="${usesBodyweight(currentExercise)}">
-        ${usesBodyweight(currentExercise)?`1RM total: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · No cinto: ${valueLabel(loadSuggestion,'kg')}`:`1RM: ${valueLabel(oneRm,'kg')} · Carga sugerida: ${valueLabel(loadSuggestion,'kg')}`}</p>
+        ${usesBodyweight(currentExercise)?`Peso corporal + carga externa · 1RM total: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · ${externalLoadLabel(currentExercise).replace(' (kg)','')}: ${valueLabel(loadSuggestion,'kg')}`:`1RM: ${valueLabel(oneRm,'kg')} · Carga sugerida: ${valueLabel(loadSuggestion,'kg')}`}</p>
         ${action('save-load-reference','Salvar referência')}`:''}
       <small>A prescrição é uma referência. Registre abaixo o resultado realizado.</small></article>`:''}
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
@@ -486,7 +491,8 @@ function exerciseForm(item) {
   const selectedMuscles = item?.muscles ?? defaultMuscles(item?.name,group)
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
-    field('oneRm',usesBodyweight(item)?'1RM da carga adicional (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="0.01" step="0.01"')+
+    '<label class="check-label"><input type="checkbox" name="includeBodyweight"'+(usesBodyweight(item)?' checked':'')+'> Somar meu peso corporal ao total deste exercício</label>'+
+    field('oneRm',usesBodyweight(item)?'1RM da carga externa (kg)':'1RM do exercício (kg)',item?.oneRm??'','min="0.01" step="0.01"')+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
     saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
     (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
@@ -856,7 +862,7 @@ document.addEventListener('input',event=>{
     const total=bodyweightExercise?weight+oneRm:oneRm
     const target=total*percent/100
     if(label) label.textContent=bodyweightExercise?
-      `1RM total: ${valueLabel(total||null,'kg')} · Alvo total: ${valueLabel(target||null,'kg')} · No cinto: ${valueLabel(Math.max(0,target-weight)||null,'kg')}`:
+      `Peso corporal + carga externa · 1RM total: ${valueLabel(total||null,'kg')} · Alvo total: ${valueLabel(target||null,'kg')} · Carga externa: ${valueLabel(Math.max(0,target-weight)||null,'kg')}`:
       `1RM: ${valueLabel(oneRm||null,'kg')} · Carga sugerida: ${valueLabel(target||null,'kg')}`
   }
   if(view==='Registro'&&activity==='force'&&event.target.closest('.set')) reference()
@@ -950,7 +956,8 @@ document.addEventListener('submit',event => {
   } else if (form.hasAttribute('data-exercise')) {
     void update(draft => {
       const existing = draft.exercises.find(item => item.id===form.dataset.exercise)
-      const fields = {name,group:data.get('group'),muscles:data.getAll('muscles'),active:data.get('active')!=='inactive'}
+      const fields = {name,group:data.get('group'),muscles:data.getAll('muscles'),active:data.get('active')!=='inactive',
+        includeBodyweight:data.has('includeBodyweight')}
       if (data.has('oneRm')) fields.oneRm=data.get('oneRm')===''?undefined:Number(data.get('oneRm'))
       if (existing) Object.assign(existing,fields)
       else draft.exercises.push({...fields,id:id(),createdAt:Date.now()})
