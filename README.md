@@ -22,7 +22,7 @@ O aplicativo usa HTML, CSS, JavaScript e IndexedDB. O service worker prepara o u
 
 ## Registros e backups
 
-- **Força** registra carga, repetições e RPE ou RIR opcional por série. O volume usa a carga informada, sem somar o peso corporal.
+- **Força** registra carga, repetições, RPE ou RIR e duração opcional da isometria por série. O volume usa a carga informada, sem somar o peso corporal.
 - **Apneia** mantém quatro recordes: estática seca e estática na água por tempo, dinâmica com e sem nadadeiras por distância. Os registros podem ser editados no Histórico e usados em gráficos e metas.
 - **Gerenciar dados** permite editar e desativar exercícios, exportar o conteúdo para JSON e restaurar um backup. A restauração substitui o conteúdo local após confirmação.
 
