@@ -116,8 +116,7 @@ function setRow(set={}) {
     ${field('load','Carga (kg)',set.load ?? '', 'min="0" step="0.01" required')}
     ${field('reps','Repetições',set.reps,'min="1" step="1" required')}
     ${field('holdSeconds','Isometria (segundos, opcional)',set.holdSeconds ?? '', 'min="1" max="86400" step="1"')}
-    ${select('scale','Escala',pairs(['RPE','RIR']),set.scale)}
-    ${effortField('effort','Esforço (opcional)',set.effort)}</div>
+    ${effortField('effort','RPE (opcional)',set.effort)}</div>
     ${action('remove-set','Remover série')}</fieldset>`
 }
 
@@ -139,7 +138,7 @@ function available() {
 }
 
 function forcePicker() {
-  const options = available().filter(item => item.group === forceGroup)
+  const options = recentFirst(available().filter(item => item.group === forceGroup))
   return title(forceGroup ? forceGroups[groups.indexOf(forceGroup)] : 'Treino de força') +
     select('routine','Organização',[['','Treino livre'],...state.routines.map(item => [item.id,item.name])],routine) +
     `<div class="grid">${groups.map((group,index) => `<button class="tile" data-action="force-group" data-key="${group}" aria-pressed="${group===forceGroup}">
@@ -198,7 +197,7 @@ function reference() {
     holdSeconds:row.querySelector('[name="holdSeconds"]').value
   }))
   const list=sets=>'<ul class="comparison-list">'+sets.map((set,index)=>
-    '<li>Série '+(index+1)+' · '+esc(setText(set))+' · '+(set.effort==null||set.effort===''?'—':esc(set.scale)+' '+esc(set.effort))+'</li>').join('')+'</ul>'
+    '<li>Série '+(index+1)+' · '+esc(setText(set))+' · RPE '+(set.effort==null||set.effort===''?'—':esc(set.effort))+'</li>').join('')+'</ul>'
   screen.querySelector('#reference').innerHTML = records.length ? `<div class="compare-grid">
     <article class="panel"><h2>Última sessão</h2><small>${dateFmt.format(new Date(records[0].date))}</small>${list(records[0].sets)}</article>
     <article class="panel"><h2>Registro atual</h2>${list(current)}</article></div>
@@ -208,7 +207,7 @@ function reference() {
 
 function summary(item) {
   if (item.type==='force') return item.sets.map(set =>
-    setText(set)+(set.effort==null?'':` (${set.scale} ${fmt(set.effort)})`)).join(' · ')+` · Volume ${fmt(volume(item))} kg`
+    setText(set)+(set.effort==null?'':` (RPE ${fmt(set.effort)})`)).join(' · ')+` · Volume ${fmt(volume(item))} kg`
   if (item.type==='apnea') return item.seconds ? clock(item.seconds) : valueLabel(item.distance,'m')
   if (item.type==='weight') return valueLabel(item.weight,'kg')
   const running = item.type==='run'
@@ -767,7 +766,7 @@ function submitTraining(data) {
       exercise?.muscles ?? defaultMuscles(exercise?.name,exercise?.group))]
         lastExercise = record.exercise
     record.sets = data.getAll('load').map((load,index) =>
-      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:scales[index],...(holdSeconds[index]===''?{}:{holdSeconds:Number(holdSeconds[index])})}))
+      ({load:Number(load),reps:Number(reps[index]),effort:optional(efforts[index]),scale:'RPE',...(holdSeconds[index]===''?{}:{holdSeconds:Number(holdSeconds[index])})}))
     if (!editing) {
       const [nextSet] = record.sets
       void update(draft => {
