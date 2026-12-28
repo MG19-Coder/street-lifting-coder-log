@@ -75,6 +75,17 @@ const musclesFor = item => item.muscles ?? exerciseInfo(item)?.muscles ??
 const maxPoint = entries => entries.length ? Math.max(...entries.map(point => point.value)) : null
 const metricInfo = key => metrics(state).find(([option]) => option===key)
 const setText = set => `${fmt(set.load)} kg × ${set.reps}${set.holdSeconds == null ? '' : ` · Isometria ${set.holdSeconds} s`}`
+const usesBodyweight = exercise => /barra fixa|paralela com peso/i.test(exercise?.name ?? '')
+const bodyweightNow = () => sorted(state.records.filter(item=>item.type==='weight'))[0]?.weight ?? null
+function addedOneRm(exercise) {
+  if (Number.isFinite(exercise?.oneRm) && exercise.oneRm>0) return exercise.oneRm
+  const bodyweight=bodyweightNow()
+  if (!bodyweight) return null
+  const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
+    .flatMap(item=>item.sets).filter(set=>set.reps<=10)
+    .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0)
+  return estimate||null
+}
 const periodChoices = [['all','Todo o período'],['week','Últimas 4 semanas'],
   ['cycle','Último ciclo · 4 semanas'],['cycles','3 ciclos · 12 semanas'],
   ['month3','Últimos 3 meses'],['month6','Últimos 6 meses']]
@@ -169,9 +180,15 @@ function training() {
   const initialSets=[lastSet ?? (prescription?{reps:planReps,effort:Number(prescription.rpe.match(/\d+/)?.[0]),scale:'RPE'}:{})]
   if (activity==='force') {
     const exercises = available()
+    const currentExercise=state.exercises.find(item=>item.id===(editing?.exercise??lastExercise))
+    const bodyweight=bodyweightNow()
+    const oneRm=usesBodyweight(currentExercise)?addedOneRm(currentExercise):null
+    const percent=Number(String(prescription?.percent??'').replace(',','.').replace('%',''))
+    const beltSuggestion=oneRm&&bodyweight&&percent>0?Math.max(0,(bodyweight+oneRm)*percent/100-bodyweight):null
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
       ${prescription?`<article class="panel"><h2>Prescrição · Semana ${planWeek} · Dia ${prescription.day}</h2>
       <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
+      ${usesBodyweight(currentExercise)?`<p>Peso corporal ${valueLabel(bodyweight,'kg')} · 1RM total estimado ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')}</p><strong class="metric">Sugestão no cinto: ${valueLabel(beltSuggestion,'kg')}</strong>`:''}
       <small>A prescrição é uma referência. Registre abaixo o resultado realizado.</small></article>`:''}
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
       ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
@@ -456,6 +473,7 @@ function exerciseForm(item) {
   const selectedMuscles = item?.muscles ?? defaultMuscles(item?.name,group)
   return '<form data-exercise="'+esc(item?.id)+'">'+nameField('Nome',item?.name)+
     select('group','Grupo de movimento',pairs(groups),group)+muscleField(selectedMuscles)+
+    (usesBodyweight(item)?field('oneRm','1RM da carga adicional (kg)',item.oneRm??'','min="0.01" step="0.01"'):'')+
     (item?select('active','Status',[['active','Ativo'],['inactive','Desativado']],item.active?'active':'inactive'):'')+
     saveButton(item?'Salvar alterações':'Cadastrar')+'</form>'+
     (item?'<div class="actions">'+action('delete-exercise','Excluir exercício',item.id)+'</div>':'')
@@ -883,6 +901,7 @@ document.addEventListener('submit',event => {
     void update(draft => {
       const existing = draft.exercises.find(item => item.id===form.dataset.exercise)
       const fields = {name,group:data.get('group'),muscles:data.getAll('muscles'),active:data.get('active')!=='inactive'}
+      if (data.has('oneRm')) fields.oneRm=data.get('oneRm')===''?undefined:Number(data.get('oneRm'))
       if (existing) Object.assign(existing,fields)
       else draft.exercises.push({...fields,id:id(),createdAt:Date.now()})
     },'Exercício salvo.')
