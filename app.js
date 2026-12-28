@@ -84,22 +84,21 @@ const externalLoadLabel = exercise => /barra fixa|paralela com peso/i.test(exerc
     'Carga na barra (kg)':/afundo/i.test(exercise?.name ?? '')?'Carga nos halteres (kg)':'Carga externa (kg)'
 const bodyweightNow = () => sorted(state.records.filter(item=>item.type==='weight'))[0]?.weight ?? null
 function addedOneRm(exercise) {
-  if (Number.isFinite(exercise?.oneRm) && exercise.oneRm>0) return exercise.oneRm
   const bodyweight=bodyweightNow()
-  if (!bodyweight) return null
-  const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
+  const estimate=bodyweight?state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
-    .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0)
-  return estimate?Math.round(estimate):null
+    .reduce((best,set)=>Math.max(best,(bodyweight+set.load)*(1+set.reps/30)-bodyweight),0):0
+  const maximum=Math.max(exercise?.oneRm??0,estimate)
+  return maximum?Math.round(maximum):null
 }
 function exerciseOneRm(exercise) {
   if (!exercise) return null
   if (usesBodyweight(exercise)) return addedOneRm(exercise)
-  if (Number.isFinite(exercise.oneRm) && exercise.oneRm>0) return exercise.oneRm
   const estimate=state.records.filter(item=>item.type==='force'&&item.exercise===exercise.id)
     .flatMap(item=>item.sets).filter(set=>set.reps<=10)
     .reduce((best,set)=>Math.max(best,set.load*(1+set.reps/30)),0)
-  return estimate?Math.round(estimate):null
+  const maximum=Math.max(exercise.oneRm??0,estimate)
+  return maximum?Math.round(maximum):null
 }
 const periodChoices = [['all','Todo o período'],['week','Últimas 4 semanas'],
   ['cycle','Último ciclo · 4 semanas'],['cycles','3 ciclos · 12 semanas'],
@@ -142,7 +141,7 @@ function exerciseField(items,value) {
 
 function setRow(set={}) {
   return `<fieldset class="set"><legend>Série</legend><div class="fields">
-    ${field('load','Carga (kg)',set.load ?? '', 'min="0" step="0.01" required')}
+    ${field('load','Carga (kg)',set.load ?? '', 'min="0" step="1" required')}
     ${field('reps','Repetições',set.reps,'min="1" step="1" required')}
     ${field('holdSeconds','Isometria (segundos, opcional)',set.holdSeconds ?? '', 'min="1" max="86400" step="1"')}
     ${effortField('effort','RPE (opcional)',set.effort)}</div>
@@ -326,7 +325,7 @@ function weeklyForceHistory() {
   return '<section><h2>Séries semanais de força</h2>'+
     '<p class="muted">Cada período vai de segunda a domingo e é numerado desde a primeira semana com registros. '+
     'Uma série conta para cada musculatura selecionada no exercício; por isso, os subtotais musculares se sobrepõem.</p>'+
-    summaries.map(week => '<details class="panel weekly-summary" '+(week.latest?'open':'')+'>'+
+    summaries.map(week => '<details class="panel weekly-summary">'+
       '<summary>Semana '+week.number+' · '+esc(week.range)+'</summary>'+
       '<div class="grid">'+card('Total de séries',week.totalSets)+'</div>'+
       '<h3>Séries por movimento</h3><div class="grid">'+groups.map(group =>
@@ -425,7 +424,7 @@ function evolution() {
   const estimate=strength.flatMap(item=>item.sets).filter(set=>set.load>0&&set.reps<=10)
     .reduce((best,set)=>Math.max(best,set.reps===1?set.load:set.load*(1+set.reps/30)),0)
   const sections=metricSections().map(([section,items])=>
-    '<details class="panel" '+(items.some(([key])=>key===metric)?'open':'')+'><summary>'+esc(section)+
+    '<details class="panel"><summary>'+esc(section)+
     ' · '+items.length+' indicadores</summary><div class="grid">'+items.map(([key,text])=>
     '<button type="button" class="tile" data-action="evolution-metric" data-key="'+esc(key)+'" aria-pressed="'+(key===metric)+'">'+
     '<strong>'+esc(text)+'</strong></button>').join('')+'</div></details>').join('')
