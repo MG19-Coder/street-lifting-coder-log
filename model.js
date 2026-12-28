@@ -54,14 +54,17 @@ export const staticApnea = key => key === 'dry' || key === 'water'
 export const metrics = state => [
   ['run','Corrida · distância','km'],['swim','Natação · distância','m'],['weight','Peso corporal','kg'],
   ...Object.entries(apnea).map(([key,label]) => [`apnea:${key}`,label,staticApnea(key)?'s':'m']),
-  ...state.exercises.map(item => [`force:${item.id}`,item.name,'kg'])
+  ...state.exercises.flatMap(item => [
+    [`force:${item.id}`,item.name,'kg'],
+    ...styles.map(style => [`force:${style}:${item.id}`,`${item.name} · ${style}`,'kg'])
+  ])
 ]
 export const sorted = entries => [...entries].sort((a,b) => b.date.localeCompare(a.date))
 export const volume = entry => entry.sets.reduce((sum,set) => sum+set.load*set.reps,0)
 export function points(state,key) {
-  const [type,category] = key.split(':')
+  const [type,category,exercise] = key.split(':')
   return sorted(state.records).reverse().filter(item => item.type === type &&
-    (type !== 'force' || item.exercise === category) && (type !== 'apnea' || item.category === category)
+    (type !== 'force' || (exercise ? item.exercise === exercise && item.category === category : item.exercise === category)) && (type !== 'apnea' || item.category === category)
   ).map(item => ({
     date:item.date, value:type === 'force' ? Math.max(...item.sets.map(set => set.load)) :
       type === 'weight' ? item.weight : item.distance ?? item.seconds
