@@ -188,7 +188,11 @@ function training() {
     fields = `${editing ? '' : action('back-force','Trocar exercício')}
       ${prescription?`<article class="panel"><h2>Prescrição · Semana ${planWeek} · Dia ${prescription.day}</h2>
       <p>${prescription.sets} séries · ${esc(prescription.reps)} repetições · RPE ${esc(prescription.rpe)} · ${esc(prescription.percent)} de 1RM</p>
-      ${usesBodyweight(currentExercise)?`<p>Peso corporal ${valueLabel(bodyweight,'kg')} · 1RM total estimado ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')}</p><strong class="metric">Sugestão no cinto: ${valueLabel(beltSuggestion,'kg')}</strong>`:''}
+      ${usesBodyweight(currentExercise)?`<div class="fields">
+        ${field('bodyweightInput','Seu peso (kg)',bodyweight??'','min="1" step="0.1"')}
+        ${field('oneRmInput','1RM no cinto (kg)',oneRm??'','min="0" step="0.1"')}
+        </div><p id="load-estimate" class="metric" data-percent="${percent}">Total no 1RM: ${valueLabel(bodyweight&&oneRm?bodyweight+oneRm:null,'kg')} · Alvo total: ${valueLabel(bodyweight&&oneRm&&percent>0?(bodyweight+oneRm)*percent/100:null,'kg')} · No cinto: ${valueLabel(beltSuggestion,'kg')}</p>
+        ${action('save-load-reference','Salvar peso e 1RM')}`:''}
       <small>A prescrição é uma referência. Registre abaixo o resultado realizado.</small></article>`:''}
       ${select('category','Modalidade',pairs(styles),editing?.category ?? forceRecord?.category,forceRecord?'disabled':'')}
       ${editing ? exerciseField(exercises,editing.exercise) : `<input type="hidden" name="exercise" value="${esc(lastExercise)}">`}
@@ -676,6 +680,22 @@ document.addEventListener('click',event => {
       else void update(draft=>{draft.exercises.push(nextExercise)},'Exercício adicionado à biblioteca.','Registro',begin)
       break
     }
+    case 'save-load-reference': {
+      const exercise=state.exercises.find(item=>item.id===lastExercise)
+      const weight=Number(screen.querySelector('[name="bodyweightInput"]').value)
+      const oneRm=Number(screen.querySelector('[name="oneRmInput"]').value)
+      if (!exercise || !(weight>0) || !(oneRm>=0)) {
+        say('Informe seu peso corporal e o 1RM da carga no cinto.')
+        break
+      }
+      void update(draft=>{
+        draft.records=draft.records.filter(item=>!(item.type==='weight'&&
+          new Date(item.date).toDateString()===new Date().toDateString()))
+        draft.records.push({id:id(),type:'weight',weight,date:new Date().toISOString(),notes:'Peso informado na prescrição'})
+        draft.exercises.find(item=>item.id===exercise.id).oneRm=oneRm
+      },'Peso e 1RM salvos.','Registro')
+      break
+    }
     case 'back-force':
       forceRecord = null
       lastSet = null
@@ -809,6 +829,15 @@ document.addEventListener('change',async event => {
 })
 
 document.addEventListener('input',event=>{
+  if (event.target.name==='bodyweightInput'||event.target.name==='oneRmInput') {
+    const weight=Number(screen.querySelector('[name="bodyweightInput"]')?.value)
+    const oneRm=Number(screen.querySelector('[name="oneRmInput"]')?.value)
+    const percent=Number(screen.querySelector('#load-estimate')?.dataset.percent)
+    const total=weight+oneRm
+    const target=total*percent/100
+    const label=screen.querySelector('#load-estimate')
+    if(label) label.textContent=`Total no 1RM: ${valueLabel(total,'kg')} · Alvo total: ${valueLabel(target,'kg')} · No cinto: ${valueLabel(Math.max(0,target-weight),'kg')}`
+  }
   if(view==='Registro'&&activity==='force'&&event.target.closest('.set')) reference()
 })
 
