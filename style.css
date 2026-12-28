@@ -55,4 +55,6 @@ select[multiple]{min-height:9rem}
 .comparison-list{padding-left:1.2rem;color:var(--muted);font-size:.88rem}
 .comparison-list li{margin:.35rem 0}
 .badge{display:inline-block;padding:.15rem .55rem;border-radius:1rem;background:#203429;color:var(--green);font-size:.75rem;font-weight:750}
+.actions button[aria-pressed=true]{border-color:var(--green);color:var(--green);background:#203429}
+.history-records>summary{font-weight:750;color:var(--green)}
 @media(max-width:520px){.compare-grid{grid-template-columns:1fr}}

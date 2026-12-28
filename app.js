@@ -50,6 +50,8 @@ let lastSet = null
 const forceGroups = ['Pull', 'Push', 'Legs', 'Core']
 let filter = ''
 let historyPeriod = 'all'
+let historyWeek = ''
+let historyBy = 'movement'
 let evolutionPeriod = 'all'
 let planWeek = 1
 let planPrescription = null
@@ -272,7 +274,8 @@ function summary(item) {
 
 function weeklyForceHistory() {
   const byWeek = new Map()
-  state.records.filter(item => item.type==='force').forEach(item => {
+  const startPeriod=periodStart(historyPeriod)
+  state.records.filter(item => item.type==='force'&&new Date(item.date)>=startPeriod).forEach(item => {
     const date = new Date(item.date)
     const start = new Date(date.getFullYear(),date.getMonth(),date.getDate())
     start.setDate(start.getDate()-(start.getDay()+6)%7)
@@ -281,7 +284,7 @@ function weeklyForceHistory() {
     byWeek.get(key).records.push(item)
   })
   const weeks = [...byWeek.entries()].sort(([a],[b]) => a.localeCompare(b))
-  if (!weeks.length) return '<section class="panel"><h2>Séries semanais de força</h2>'+
+  if (!weeks.length) return '<section class="panel"><h2>Resumo semanal</h2>'+
     '<p class="muted">Registre um treino de força para acompanhar suas séries por semana.</p></section>'
 
   const dateRange = new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'})
@@ -319,22 +322,36 @@ function weeklyForceHistory() {
         '<strong>'+esc(item.name)+'</strong><strong>'+item.sets+' '+(item.sets===1?'série':'séries')+'</strong></div>'+
         '<small>'+esc(item.movement)+' · '+esc([...item.muscles].join(', ') || 'Musculatura não definida')+
         ' · '+fmt(item.volume)+' kg de volume</small></div>').join('')
-    return {number:index+1,range,totalSets,movementTotals,muscleCards,exerciseRows,latest:key===weeks.at(-1)[0]}
+    return {key,number:index+1,range,totalSets,movementTotals,muscleCards,exerciseRows,latest:key===weeks.at(-1)[0],
+      totalVolume:[...exerciseTotals.values()].reduce((sum,item)=>sum+item.volume,0),
+      exercises:[...exerciseTotals.values()].sort((a,b)=>b.sets-a.sets||a.name.localeCompare(b.name))}
   }).reverse()
-
-  return '<section><h2>Séries semanais de força</h2>'+
-    '<p class="muted">Cada período vai de segunda a domingo e é numerado desde a primeira semana com registros. '+
-    'Uma série conta para cada musculatura selecionada no exercício; por isso, os subtotais musculares se sobrepõem.</p>'+
-    summaries.map(week => '<details class="panel weekly-summary">'+
-      '<summary>Semana '+week.number+' · '+esc(week.range)+'</summary>'+
-      '<div class="grid">'+card('Total de séries',week.totalSets)+'</div>'+
-      '<h3>Séries por movimento</h3><div class="grid">'+groups.map(group =>
-        card(group,week.movementTotals[group])).join('')+'</div>'+
-      '<h3>Séries por musculatura</h3>'+
-      '<div class="grid">'+(week.muscleCards || '<p class="muted">Sem musculatura classificada.</p>')+'</div>'+
-      '<details><summary>Detalhamento por exercício</summary>'+
-        '<div class="exercise-breakdown">'+week.exerciseRows+'</div>'+
-      '</details></details>').join('')+'</section>'
+  const selected=summaries.find(week=>week.key===historyWeek)??summaries[0]
+  historyWeek=selected.key
+  const exerciseRows=selected.exercises.map(item=>'<div class="exercise-row"><div class="split">'+
+    '<strong>'+esc(item.name)+'</strong><strong>'+item.sets+' '+(item.sets===1?'série':'séries')+'</strong></div>'+
+    '<small>'+esc(item.movement)+' · '+esc([...item.muscles].join(', ')||'Musculatura não definida')+
+    ' · '+fmt(item.volume)+' kg de volume</small></div>').join('')
+  let breakdown
+  if(historyBy==='movement'){
+    breakdown=groups.map(group=>'<section class="panel"><h3>'+esc(group)+'</h3>'+
+      '<div class="exercise-breakdown">'+selected.exercises.filter(item=>item.movement===group).map(item=>
+        '<div class="exercise-row"><div class="split"><strong>'+esc(item.name)+'</strong><strong>'+
+        item.sets+' séries · '+fmt(item.volume)+' kg</strong></div><small>'+esc([...item.muscles].join(', '))+
+        '</small></div>').join('')+'</div></section>').join('')
+  }else if(historyBy==='muscle'){
+    breakdown='<div class="grid">'+muscles.filter(muscle=>selected.exercises.some(item=>item.muscles.has(muscle)))
+      .map(muscle=>card(muscle,selected.exercises.filter(item=>item.muscles.has(muscle))
+        .reduce((sum,item)=>sum+item.sets,0)+' séries')).join('')+'</div>'+
+      '<details class="panel"><summary>Exercícios desta semana</summary><div class="exercise-breakdown">'+exerciseRows+'</div></details>'
+  }else breakdown='<div class="panel"><div class="exercise-breakdown">'+exerciseRows+'</div></div>'
+  return '<section><h2>Resumo semanal</h2>'+
+    select('historyWeek','Semana',summaries.map(week=>[week.key,'Semana '+week.number+' · '+week.range]),selected.key)+
+    '<div class="grid">'+card('Total de séries',selected.totalSets)+card('Volume total',valueLabel(selected.totalVolume,'kg'))+'</div>'+
+    '<div class="actions">'+action('history-by','Por movimento','movement')+
+      action('history-by','Por musculatura','muscle')+action('history-by','Por exercício','exercise')+'</div>'+
+    '<p class="muted">Resumo da semana de segunda a domingo. Os totais por musculatura se sobrepõem quando um exercício trabalha mais de um músculo.</p>'+
+    breakdown+'</section>'
 }
 
 function history() {
@@ -343,6 +360,7 @@ function history() {
   return title('Histórico')+select('filter','Modalidade',[['','Todas'],...Object.entries(types)],filter)+
     select('historyPeriod','Período',periodChoices,historyPeriod)+
     (!filter || filter==='force'?weeklyForceHistory():'')+
+    '<details class="panel history-records"><summary>Sessões registradas · '+records.length+'</summary>'+
     (records.map(item => {
       const earlier=item.type==='force'?state.records.filter(entry=>entry.type==='force'&&entry.exercise===item.exercise&&entry.date<item.date):[]
       const previous=earlier.length?sorted(earlier)[0]:null
@@ -361,7 +379,7 @@ function history() {
       (item.notes?'<p class="muted note">'+esc(item.notes)+'</p>':'')+
       '<div class="actions">'+action('edit','Editar',item.id)+action('delete-record','Excluir',item.id)+'</div>'+
     '</article>'
-    }).join('') || '<p class="muted">Nenhum registro por aqui.</p>')
+    }).join('') || '<p class="muted">Nenhum registro por aqui.</p>')+'</details>'
 }
 
 function chart(entries,unit) {
@@ -601,6 +619,9 @@ function render(focus=false) {
     numberSets()
     reference()
   }
+  if(view==='Histórico') screen.querySelectorAll('[data-action="history-by"]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.key===historyBy))
+  })
   if (focus) {
     screen.querySelector('h1').focus()
     window.scrollTo(0,0)
@@ -746,6 +767,10 @@ document.addEventListener('click',event => {
         },'Exercício excluído.','Dados')
       }
       break
+    case 'history-by':
+      historyBy=key
+      render()
+      break
     case 'add-set':
       screen.querySelector('#sets').insertAdjacentHTML('beforeend',setRow())
       numberSets()
@@ -822,6 +847,10 @@ document.addEventListener('change',async event => {
       historyPeriod=control.value
       render()
       screen.querySelector('[name="historyPeriod"]').focus()
+      break
+    case 'historyWeek':
+      historyWeek=control.value
+      render()
       break
     case 'evolutionPeriod':
       evolutionPeriod=control.value
