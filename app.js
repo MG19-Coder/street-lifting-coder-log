@@ -381,8 +381,6 @@ function metricSections() {
   const combined=all.filter(([key])=>key.startsWith('force:')&&key.split(':').length===2)
   return [
     ['Street Lifting',forceStyle('Street Lifting')],
-    ['Musculação',forceStyle('Musculação')],
-    ['Calistenia',forceStyle('Calistenia')],
     ['Força · histórico combinado',combined],
     ['Corrida',all.filter(([key])=>key==='run')],
     ['Natação',all.filter(([key])=>key==='swim')],

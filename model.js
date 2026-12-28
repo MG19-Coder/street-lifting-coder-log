@@ -3,7 +3,8 @@ export const apnea = {
   dry:'Estática seca', water:'Estática na água',
   fins:'Dinâmica com nadadeiras', nofins:'Dinâmica sem nadadeiras'
 }
-export const styles = ['Street Lifting','Musculação','Calistenia']
+export const styles = ['Street Lifting']
+const supportedHistoryStyles = [...styles,'Musculação','Calistenia']
 export const groups = ['Empurrada','Puxada','Pernas','Core']
 export const muscles = ['Peitoral','Costas','Ombros','Bíceps','Tríceps','Antebraços',
   'Quadríceps','Posterior de coxa','Glúteos','Panturrilhas','Abdômen','Oblíquos','Lombar']
@@ -56,7 +57,7 @@ export const metrics = state => [
   ...Object.entries(apnea).map(([key,label]) => [`apnea:${key}`,label,staticApnea(key)?'s':'m']),
   ...state.exercises.flatMap(item => [
     [`force:${item.id}`,item.name,'kg'],
-    ...styles.map(style => [`force:${style}:${item.id}`,`${item.name} · ${style}`,'kg'])
+    ...supportedHistoryStyles.map(style => [`force:${style}:${item.id}`,`${item.name} · ${style}`,'kg'])
   ])
 ]
 export const sorted = entries => [...entries].sort((a,b) => b.date.localeCompare(a.date))
@@ -91,7 +92,7 @@ export function valid(state) {
     list(state.records,item => {
       if (!Object.hasOwn(types,item.type) || !str(item.notes) || !str(item.date) ||
           !Number.isFinite(Date.parse(item.date)) || new Date(item.date).toISOString() !== item.date) return false
-      if (item.type === 'force') return exercise(item.exercise) && styles.includes(item.category) &&
+      if (item.type === 'force') return exercise(item.exercise) && supportedHistoryStyles.includes(item.category) &&
         (item.movement === undefined || groups.includes(item.movement)) &&
         (item.muscles === undefined || muscleList(item.muscles)) && Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every(set => set && num(set.load,0) &&
           time(set.reps) && effort(set.effort) && ['RPE','RIR'].includes(set.scale) && (set.holdSeconds == null || time(set.holdSeconds)))
