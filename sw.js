@@ -1,5 +1,5 @@
 const prefix = 'coder-log-'
-const cacheName = prefix + 'v14'
+const cacheName = prefix + 'v15'
 const assets = ['./','./index.html','./style.css','./app.js','./model.js','./database.js',
   './sync.js','./periodization.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png']
 

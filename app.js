@@ -645,10 +645,10 @@ async function update(fn,message,next=view,afterSave,preservePosition=false) {
       return draft
     })
     afterSave?.()
-    if (preservePosition) {
+    if (preservePosition || next===view) {
       view=next
       render()
-      screen.querySelector('#training [name="load"]')?.focus({preventScroll:true})
+      if(preservePosition) screen.querySelector('#training [name="load"]')?.focus({preventScroll:true})
       requestAnimationFrame(()=>window.scrollTo(0,scrollPosition))
     } else go(next)
     say(message)
