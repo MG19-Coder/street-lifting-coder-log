@@ -802,7 +802,7 @@ function render(focus=false) {
 
 function go(next) {
   if(apneaTimer && next!=='Registro') stopApneaTimer()
-  view = nex
+  view = next
   render(true)
 }
 
@@ -818,7 +818,7 @@ async function update(fn,message,next=view,afterSave,preservePosition=false) {
       const draft = current ?? initial()
       fn(draft)
       if (!valid(draft)) throw new Error('Confira os campos e tente novamente.')
-      return draf
+      return draft
     })
     afterSave?.()
     if (preservePosition || next===view) {
