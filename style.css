@@ -17,6 +17,7 @@ h3{font-size:1rem}
 .panel,.tile{border:1px solid var(--line);border-radius:1rem;background:var(--panel);padding:1rem;margin-bottom:.8rem}
 .grid>.panel,.grid>.tile{margin:0}
 .metric{display:block;font-size:1.65rem;font-weight:800;letter-spacing:-.04em;color:var(--green);margin-top:.2rem}
+.load-estimate{font-size:.92rem;font-weight:650;line-height:1.4;color:var(--muted);margin:.55rem 0}
 .tile{text-align:left;display:flex;flex-direction:column;gap:.25rem;justify-content:center;min-height:5.2rem}
 .tile strong{font-size:1rem}
 button,input,select,textarea{font:inherit}

@@ -47,7 +47,7 @@ const library = [
   'Prancha|Abdominal|Elevação de pernas|Ab wheel|Prancha lateral'
 ]
 export const initial = () => ({
-  version:1, records:[], goals:[], routines:[],
+  version:1, planWeek:1, records:[], goals:[], routines:[],
   exercises:library.flatMap((names,index) => names.split('|').map((name,position) =>
     ({id:`base-${index}-${position}`, name, group:groups[index], muscles:defaultMuscles(name,groups[index]), active:true})))
 })
@@ -82,6 +82,7 @@ export function valid(state) {
   const muscleList = value => Array.isArray(value) && value.length > 0 &&
     new Set(value).size === value.length && value.every(key => muscles.includes(key))
   if (!state || state.version !== 1 ||
+      (state.planWeek !== undefined && (!Number.isSafeInteger(state.planWeek) || state.planWeek<1 || state.planWeek>100)) ||
       !list(state.exercises,item => str(item.name) && groups.includes(item.group) && typeof item.active === 'boolean' &&
     (item.muscles === undefined || muscleList(item.muscles)))) return false
   const exercise = key => state.exercises.some(item => item.id === key)

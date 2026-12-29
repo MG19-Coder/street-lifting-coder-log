@@ -33,7 +33,11 @@ A base pertence ao navegador e ao endereço em que o aplicativo foi aberto. Expo
 
 Em **Força**, escolha **Push**, **Pull**, **Legs** ou **Core**, depois toque no exercício. Cada toque em **Salvar série** registra uma série no histórico e preenche a próxima com a última carga, repetições e RPE ou RIR. Ajuste os valores antes de salvar outra série. Use **Concluir exercício** para voltar aos exercícios da categoria. As fichas filtram os exercícios disponíveis nesses grupos. Os seletores mostram primeiro os exercícios usados ou criados mais recentemente.
 
-Em **Evolução**, acompanhe os indicadores de Street Lifting, peso corporal e as quatro categorias de apneia estática e dinâmica. Corrida e natação não aparecem na interface atual.
+Ao abrir o app, a aba **Treino** já mostra a periodização. A semana escolhida fica salva junto aos dados e reaparece na próxima abertura.
+
+Em **Evolução**, escolha Puxada, Empurrada, Pernas ou Core e um exercício. O resumo mostra sessões, séries e volume no período, com o histórico e a evolução estimada de 1RM do exercício. Apneia e peso corporal ficam em uma seção recolhida.
+
+Em **Metas**, cadastre alvos de 1RM por exercício, organizados por Puxada, Empurrada, Pernas e Core.
 
 ## Treino de apneia
 
