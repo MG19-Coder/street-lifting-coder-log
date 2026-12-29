@@ -822,7 +822,7 @@ async function update(fn,message,next=view,afterSave,preservePosition=false) {
     })
     afterSave?.()
     if (preservePosition || next===view) {
-      view=nex
+      view=next
       render()
       if(keepTrainingAnchor) {
         const nextAnchor=screen.querySelector('#training .set [name="load"]')
