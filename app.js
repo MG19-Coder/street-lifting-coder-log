@@ -859,7 +859,7 @@ function remove(collection,key,label) {
 document.addEventListener('click',event => {
   const button = event.target.closest('button')
   if (!button || !state || busy) return
-  const {view:next,action:kind,key} = button.datase
+  const {view:next,action:kind,key} = button.dataset
   if (next) go(next)
   switch (kind) {
     case 'activity':
