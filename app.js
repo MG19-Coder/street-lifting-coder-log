@@ -456,15 +456,15 @@ function weeklyForceHistory() {
       const count = item.sets.length
       const movement = movementFor(item)
       const workedMuscles = musclesFor(item)
-      totalSets += coun
-      if (Object.hasOwn(movementTotals,movement)) movementTotals[movement] += coun
+      totalSets += count
+      if (Object.hasOwn(movementTotals,movement)) movementTotals[movement] += count
       workedMuscles.forEach(muscle => {
-        if (Object.hasOwn(muscleTotals,muscle)) muscleTotals[muscle] += coun
+        if (Object.hasOwn(muscleTotals,muscle)) muscleTotals[muscle] += count
       })
       const current = exerciseTotals.get(item.exercise) ?? {
         name:exercise?.name ?? 'Exercício removido', movement, sets:0, volume:0, muscles:new Set()
       }
-      current.sets += coun
+      current.sets += count
       current.volume += volume(item)
       workedMuscles.forEach(muscle => current.muscles.add(muscle))
       exerciseTotals.set(item.exercise,current)
@@ -528,7 +528,7 @@ function history() {
         item.type==='apnea'?Math.max(0,...earlier.map(entry=>entry.seconds??entry.distance??0)):0
       const currentBest=item.type==='force'?Math.max(...item.sets.map(set=>set.load)):
         item.type==='apnea'?(item.seconds??item.distance??0):0
-      const badge=(item.type==='force'||item.type==='apnea')&&currentBest>priorBes
+      const badge=(item.type==='force'||item.type==='apnea')&&currentBest>priorBest
       const previousBest=previous?(item.type==='force'?Math.max(...previous.sets.map(set=>set.load)):
         item.type==='apnea'?(previous.seconds??previous.distance??0):0):null
       const delta=previous?currentBest-previousBest:null
@@ -1030,7 +1030,7 @@ document.addEventListener('click',event => {
 })
 
 document.addEventListener('change',async event => {
-  const control = event.targe
+  const control = event.target
   if (busy) return
   switch (control.name) {
     case 'planWeek':
@@ -1160,7 +1160,7 @@ function submitTraining(data) {
         if(exercise && estimate>(exercise.oneRm??0)) exercise.oneRm=Math.round(estimate)
       },'Série salva. Confira os valores da próxima série.','Registro',() => {
         forceRecord = record
-        lastSet = nextSe
+        lastSet = nextSet
       },true)
       return
     }
@@ -1180,8 +1180,8 @@ function submitTraining(data) {
     }
     record.attempts=attempts
     const best=Math.max(...attempts.map(attempt=>attempt.value))
-    if(staticApnea(record.category)) record.seconds=bes
-    else record.distance=bes
+    if(staticApnea(record.category)) record.seconds=best
+    else record.distance=best
   } else {
     if (data.has('distance')) record.distance = Number(data.get('distance'))
     if (data.has('minutes')) record.seconds = getSeconds(data)
@@ -1200,7 +1200,7 @@ function submitTraining(data) {
 document.addEventListener('submit',event => {
   event.preventDefault()
   if (busy) return
-  const form = event.targe
+  const form = event.target
   const data = new FormData(form)
   if (form.id==='sync-login') {
     const token = data.get('token').trim()
