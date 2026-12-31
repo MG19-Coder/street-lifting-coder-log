@@ -146,8 +146,10 @@ function exerciseField(items,value) {
 }
 
 function setRow(set={}) {
+  const exercise=state?.exercises.find(item=>item.id===(editing?.exercise??lastExercise))
+  const loadRequired=usesBodyweight(exercise)?'':'required'
   return `<fieldset class="set"><legend>Série</legend><div class="fields">
-    ${field('load','Carga (kg)',set.load ?? '', 'min="0" step="1" required')}
+    ${field('load',usesBodyweight(exercise)?'Carga externa (kg, opcional)':'Carga (kg)',set.load ?? '', `min="0" step="1" ${loadRequired}`)}
     ${field('reps','Repetições',set.reps,'min="1" step="1" required')}
     ${field('holdSeconds','Isometria (segundos, opcional)',set.holdSeconds ?? '', 'min="1" max="86400" step="1"')}
     ${effortField('effort','RPE (opcional)',set.effort)}</div>
